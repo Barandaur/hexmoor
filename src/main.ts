@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
-import { HardBot } from './bots/hard';
+import { BOT_KINDS, makeBot } from './bots/learned';
 import type { Bot } from './bots/types';
 import { DICE_SOUNDS, MUSIC_STYLES, MusicEngine } from './audio/music';
 import { PlaylistPlayer } from './audio/player';
@@ -34,6 +34,8 @@ interface Settings {
   musicStyle: string;
   diceSound: string;
   musicVolume: number;
+  opponents: string;
+  watchMix: string;
 }
 const settings: Settings = {
   name: 'You',
@@ -45,6 +47,8 @@ const settings: Settings = {
   musicStyle: '',
   musicVolume: 0.6,
   diceSound: 'felt',
+  opponents: 'hard',
+  watchMix: 'mixed',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 if (settings.musicStyle && !settings.musicStyle.includes(':')) settings.musicStyle = '';
@@ -190,16 +194,21 @@ function show(next: () => { destroy(): void } | null) {
   }
 }
 
-function bots(): Record<number, Bot> {
-  return { 1: new HardBot(), 2: new HardBot(), 3: new HardBot(), 4: new HardBot(), 5: new HardBot() };
+function bots(rec: GameRecord): Record<number, Bot> {
+  const out: Record<number, Bot> = {};
+  rec.players.forEach((p, i) => {
+    if (p.isBot) out[i] = makeBot(p.bot);
+  });
+  return out;
 }
+
+const botLabel = (kind: string) => (kind === 'learned' ? 'Learned' : 'Hard');
 
 function startGame(rec: GameRecord, spectator = false) {
   applyTheme(theme());
   audio.syncMusic();
-  const b = bots();
-  if (spectator) b[0] = new HardBot();
-  for (const k of Object.keys(b)) if (+k >= rec.players.length) delete b[+k];
+  const b = bots(rec);
+  if (spectator && !b[0]) b[0] = makeBot(rec.players[0]?.bot);
   show(
     () =>
       new GameScreen(root, {
@@ -233,7 +242,10 @@ function showReport(rec: GameRecord, save: boolean, human = HUMAN, spectator = f
 function watchBots() {
   const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli', 'Fenn'];
-  const players = Array.from({ length: rules.playerCount }, (_, i) => ({ name: `${names[i]} (bot)`, isBot: true }));
+  const kinds = Array.from({ length: rules.playerCount }, (_, i) =>
+    settings.watchMix === 'mixed' ? (i % 2 === 0 ? 'learned' : 'hard') : settings.watchMix,
+  );
+  const players = kinds.map((k, i) => ({ name: `${names[i]} (${botLabel(k)})`, isBot: true, bot: k }));
   startGame(newRecord((Math.random() * 2 ** 32) >>> 0, players, rules), true);
 }
 
@@ -241,8 +253,12 @@ function newGame(seedInput: string) {
   const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
   const seed = seedInput.trim() ? hashSeed(seedInput.trim()) : (Math.random() * 2 ** 32) >>> 0;
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli'];
-  const players = [{ name: settings.name || 'You', isBot: false }];
-  for (let i = 1; i < rules.playerCount; i++) players.push({ name: `${names[i - 1]} (bot)`, isBot: true });
+  const players: { name: string; isBot: boolean; bot?: string }[] = [{ name: settings.name || 'You', isBot: false }];
+  const kind = settings.opponents;
+  for (let i = 1; i < rules.playerCount; i++) {
+    const k = kind === 'mixed' ? (i % 2 === 1 ? 'learned' : 'hard') : kind;
+    players.push({ name: `${names[i - 1]} (${botLabel(k)})`, isBot: true, bot: k });
+  }
   const rec = newRecord(seed, players, rules);
   saveInProgress(rec);
   startGame(rec);
@@ -306,7 +322,7 @@ function home() {
         'div',
         { class: 'home' },
         h('h1', {}, t.title),
-        h('p', { class: 'muted' }, 'Settle a hex island against three hard bots. Every game is recorded so you can replay it and review each decision.'),
+        h('p', { class: 'muted' }, 'Settle a hex island against three bots. Every game is recorded so you can replay it and review each decision.'),
         resume ? h('button', { class: 'btn primary big', onclick: () => startGame(resume) }, `Resume game (${resume.actions.length} moves in)`) : null,
         h('button', { class: 'btn primary big', onclick: () => newGame(seed.value) }, 'New game'),
         h('button', { class: 'btn big', onclick: watchBots }, '👀 Watch bots play'),
@@ -320,6 +336,18 @@ function home() {
           'div',
           { class: 'form' },
           h('label', {}, 'Your name', name),
+          h(
+            'label',
+            { 'data-tip': 'Learned bots play with a value model trained on thousands of self-play games.' },
+            'Opponents',
+            select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)']], (v) => ((settings.opponents = v), saveSettings())),
+          ),
+          h(
+            'label',
+            {},
+            'Watch bots: who plays',
+            select(settings.watchMix, [['mixed', 'Learned vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
+          ),
           h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
           h('label', {}, 'Theme', select(settings.themeId, THEMES.map((x) => [x.id, x.title]), (v) => ((settings.themeId = v), saveSettings(), home()))),
           h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),

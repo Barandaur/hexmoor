@@ -86,7 +86,7 @@ export function spotValue(s: GameState, v: number, p: PlayerId): number {
   return val;
 }
 
-function productionScore(s: GameState, p: PlayerId): number {
+export function productionScore(s: GameState, p: PlayerId): number {
   const y = expectedYield(s, p);
   const w = resourceWeights(s, p);
   const k = cardPerRollPoints(s);
@@ -99,7 +99,7 @@ function productionScore(s: GameState, p: PlayerId): number {
   return score + kinds * 9;
 }
 
-function expansionScore(s: GameState, p: PlayerId): number {
+export function expansionScore(s: GameState, p: PlayerId): number {
   if (s.players[p].piecesLeft.settlement <= 0) return 0;
   // Spots buildable now (touching own road) and spots one road further.
   const near: number[] = [];
@@ -129,7 +129,7 @@ function expansionScore(s: GameState, p: PlayerId): number {
   return nearScore + farScore;
 }
 
-function handScore(s: GameState, p: PlayerId): number {
+export function handScore(s: GameState, p: PlayerId): number {
   const me = s.players[p];
   const n = bagTotal(me.hand);
   let score = n * CARD_POINTS;
@@ -141,7 +141,7 @@ function handScore(s: GameState, p: PlayerId): number {
   return score;
 }
 
-function devScore(s: GameState, p: PlayerId): number {
+export function devScore(s: GameState, p: PlayerId): number {
   const me = s.players[p];
   let score = 0;
   for (const d of me.devCards) {
@@ -161,7 +161,7 @@ function devScore(s: GameState, p: PlayerId): number {
   return score;
 }
 
-function roadScore(s: GameState, p: PlayerId): number {
+export function roadScore(s: GameState, p: PlayerId): number {
   const len = longestRoadLength(s, p);
   if (s.longestRoadOwner === p) return len * 2;
   const owner = s.longestRoadOwner;
@@ -170,7 +170,7 @@ function roadScore(s: GameState, p: PlayerId): number {
   return len * 2 + (gap <= 1 ? 25 : gap === 2 ? 10 : 0);
 }
 
-function portScore(s: GameState, p: PlayerId): number {
+export function portScore(s: GameState, p: PlayerId): number {
   const y = expectedYield(s, p, true);
   let score = 0;
   for (const vid in s.buildings) {
@@ -216,7 +216,9 @@ export function evaluate(s: GameState, p: PlayerId): number {
  * Expected evaluation after an action, averaging over hidden randomness
  * (which card a steal takes, which dev card is drawn). Dice rolls are not decisions.
  */
-export function evaluateAction(s: GameState, a: Action, p: PlayerId): number {
+export type Evaluator = (s: GameState, p: PlayerId) => number;
+
+export function evaluateAction(s: GameState, a: Action, p: PlayerId, ev: Evaluator = evaluate): number {
   if (a.type === 'steal' && a.victim !== null) {
     const hand = s.players[a.victim].hand;
     const n = bagTotal(hand);
@@ -233,7 +235,7 @@ export function evaluateAction(s: GameState, a: Action, p: PlayerId): number {
         after.players[a.victim].hand[taken]++;
         after.players[a.victim].hand[r]--;
       }
-      total += (hand[r] / n) * evaluate(after, p);
+      total += (hand[r] / n) * ev(after, p);
     }
     return total;
   }
@@ -246,9 +248,9 @@ export function evaluateAction(s: GameState, a: Action, p: PlayerId): number {
     let total = 0;
     for (const [card, k] of counts) {
       drawn.card = card as typeof drawn.card;
-      total += (k / s.devDeck.length) * evaluate(after, p);
+      total += (k / s.devDeck.length) * ev(after, p);
     }
     return total;
   }
-  return evaluate(applyAction(s, a).state, p);
+  return ev(applyAction(s, a).state, p);
 }

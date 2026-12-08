@@ -120,6 +120,14 @@ describe('full games', () => {
     }
   }, 120_000);
 
+  it('learned bots finish games against hard bots and replay deterministically', async () => {
+    const { LearnedBot } = await import('../src/bots/learned');
+    const { record, state } = simulate(11, [new LearnedBot(), new HardBot(), new LearnedBot(), new HardBot()]);
+    expect(state.phase).toBe('gameOver');
+    conservation(state);
+    expect(finalState(record).winner).toBe(state.winner);
+  }, 120_000);
+
   it('runs a non-standard rules preset', () => {
     const { state } = simulate(5, bots, BIG_ISLAND_RULES);
     expect(state.phase).toBe('gameOver');

@@ -20,6 +20,7 @@ import {
 export interface PlayerSpec {
   name: string;
   isBot: boolean;
+  bot?: string;
 }
 
 export function createGame(seed: number, players: PlayerSpec[], config: RulesConfig = STANDARD_RULES): GameState {
