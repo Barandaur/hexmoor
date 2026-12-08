@@ -1,13 +1,14 @@
 import type { Bot } from '../bots/types';
 import { actor, applyAction, createGame, IllegalAction, legalActions, longestRoadLength, publicVP, totalVP, tradeRate } from '../engine/game';
 import { replay, type GameRecord } from '../engine/record';
-import { type Action, type GameState, type Resource, type ResourceBag, RESOURCES, bagTotal, emptyBag } from '../engine/types';
+import { type Action, type GameEvent, type GameState, type Resource, type ResourceBag, RESOURCES, bagTotal, emptyBag } from '../engine/types';
 import type { Theme } from '../themes/theme';
 import { saveInProgress } from '../store/history';
 import { renderBoard, type BoardTargets } from './board';
 import { clear, h } from './dom';
 import { DiceOverlay } from './dice';
 import { formatEvents } from './format';
+import { Fx } from './fx';
 import { Sea } from './sea';
 
 type Mode = null | 'road' | 'settlement' | 'city' | 'bank' | 'offer';
@@ -46,6 +47,7 @@ export class GameScreen {
   private lastWasRoll = false;
   private sea: Sea;
   private dice = new DiceOverlay();
+  private fx = new Fx();
   private playersEl = h('div', { class: 'players' });
   private boardHost = h('div', { class: 'board-host' });
   private panelEl = h('div', { class: 'panel' });
@@ -58,7 +60,7 @@ export class GameScreen {
     for (const st of steps) this.log.push(...formatEvents(st.after, st.events, o.theme));
     this.delay = o.botDelay;
     this.sea = new Sea(o.theme);
-    const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.dice.el);
+    const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.fx.svg, this.dice.el);
     boardWrap.addEventListener('pointerdown', (e) => {
       const el = e.target as Element;
       if (!el.closest('.target')) this.sea.ripple(e);
@@ -104,6 +106,7 @@ export class GameScreen {
           const ms = this.rollAnimMs();
           this.dice.show(ev.dice, ms);
           if (ms > 0 || !this.spectating) this.o.audio.sfx('roll');
+          if (ms > 0 || !this.spectating) this.celebrate(r.events, ms);
         }
         if (ev.type === 'built') this.o.audio.sfx('build');
         if (ev.type === 'stole') this.o.audio.sfx('steal');
@@ -136,6 +139,38 @@ export class GameScreen {
     }, wait);
   }
 
+  private celebrate(events: GameEvent[], afterMs: number) {
+    const t = this.o.theme;
+    const perHex = new Map<number, number>();
+    const flights: { hex: number; player: number; resource: Resource; amount: number }[] = [];
+    for (const ev of events) {
+      if (ev.type !== 'produced') continue;
+      perHex.set(ev.hex, (perHex.get(ev.hex) ?? 0) + ev.amount);
+      flights.push({ hex: ev.hex, player: ev.player, resource: ev.resource, amount: ev.amount });
+    }
+    const roll = events.find((e) => e.type === 'rolled');
+    const total = roll && roll.type === 'rolled' ? roll.total : 0;
+    window.setTimeout(() => {
+      if (this.destroyed) return;
+      const b = this.state.board;
+      for (const hx of b.hexes) {
+        if (hx.token !== total) continue;
+        const pts = hx.vertices.map((v) => `${b.vertices[v].x * 52},${b.vertices[v].y * 52}`).join(' ');
+        this.fx.highlight(pts, hx.id === this.state.robberHex);
+      }
+      for (const [hid, amount] of perHex) {
+        const hx = this.state.board.hexes[hid];
+        if (hx.terrain === 'desert') continue;
+        this.fx.produce(hx, amount, t.icons[hx.terrain]);
+      }
+      flights.forEach((f, i) => {
+        const hx = this.state.board.hexes[f.hex];
+        for (let k = 0; k < f.amount; k++)
+          this.fx.fly(hx, () => this.playersEl.children[f.player] ?? null, t.icons[f.resource], 450 + i * 90 + k * 120);
+      });
+    }, afterMs);
+  }
+
   private stepOnce() {
     const p = actor(this.state);
     const bot = this.o.bots[p];
@@ -159,7 +194,9 @@ export class GameScreen {
     const legal = !this.spectating && actor(s) === this.o.human ? legalActions(s) : [];
     const targets = this.targets(legal);
     this.playersEl.replaceChildren(...s.players.map((p) => this.playerCard(p.id)));
-    this.boardHost.replaceChildren(renderBoard(s, t, targets, { liveSea: true }));
+    const board = renderBoard(s, t, targets, { liveSea: true });
+    this.boardHost.replaceChildren(board);
+    this.fx.syncViewBox(board);
     this.panelEl.replaceChildren(
       ...[
         h('div', { class: 'status' }, this.statusText()),

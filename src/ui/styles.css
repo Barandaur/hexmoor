@@ -132,3 +132,50 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 @media (prefers-reduced-motion: reduce) { .foam { animation:none; } }
 .form .row { display:flex; gap:6px; align-items:center; }
 .form .row select { flex:1; }
+.fx { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; overflow:visible; }
+.fx * { transform-box:fill-box; }
+.vig { transform-origin:center; animation:vig-life 1.9s ease both; }
+@keyframes vig-life { 0% { transform:scale(0) translateY(10px); opacity:0; } 12% { transform:scale(1.15); opacity:1; } 20% { transform:scale(1); } 82% { opacity:1; } 100% { transform:translateY(-8px); opacity:0; } }
+.vig-glow { animation:glow 1.9s ease-out both; transform-origin:center; }
+@keyframes glow { 0% { transform:scale(.4); opacity:.9; } 100% { transform:scale(1.4); opacity:0; } }
+.vig-gain { animation:gain 1.9s ease both; }
+@keyframes gain { 0%,15% { opacity:0; transform:translateY(6px); } 30% { opacity:1; transform:translateY(0); } 85% { opacity:1; } 100% { opacity:0; transform:translateY(-10px); } }
+.grazer .sheep-head { transform-origin:0% 30%; animation:graze .5s ease-in-out .35s 3 alternate; }
+@keyframes graze { to { transform:rotate(35deg) translateY(2px); } }
+.vig-wool .tuft { transform-origin:50% 100%; animation:munch 1.5s ease-in .4s both; }
+@keyframes munch { to { transform:scaleY(.2); opacity:.3; } }
+.farmer { transform-origin:50% 100%; animation:proud 1.6s ease .2s both; }
+@keyframes proud { 0% { transform:translateY(6px); } 25% { transform:translateY(-2px) scale(1.04); } 40%,100% { transform:translateY(0); } }
+.farmer-arm { transform-origin:30% 0%; animation:raise .6s cubic-bezier(.3,1.6,.5,1) .4s both; }
+@keyframes raise { from { transform:rotate(60deg); } to { transform:rotate(-25deg) translateY(-4px); } }
+.farmer-chest { transform-origin:50% 100%; animation:puff .5s ease-in-out .9s 2 alternate; }
+@keyframes puff { to { transform:scale(1.08, 1.12); } }
+.sway { transform-origin:50% 100%; animation:sway .35s ease-in-out .3s 4 alternate; }
+@keyframes sway { from { transform:rotate(-4deg); } to { transform:rotate(5deg); } }
+.axe { transform-origin:50% 100%; animation:chop .35s ease-in .3s 4 alternate; }
+@keyframes chop { from { transform:rotate(40deg); } to { transform:rotate(-30deg); } }
+.leaf { animation:fall 1.3s ease-in .5s both; }
+.leaf-1 { animation-delay:.7s; } .leaf-2 { animation-delay:.9s; } .leaf-3 { animation-delay:1.05s; }
+@keyframes fall { 0% { transform:translate(0,0) rotate(0); opacity:1; } 100% { transform:translate(6px, 26px) rotate(200deg); opacity:0; } }
+.brick { animation:drop .45s cubic-bezier(.4,1.6,.6,1) both; }
+.brick-0 { animation-delay:.2s; } .brick-1 { animation-delay:.4s; } .brick-2 { animation-delay:.6s; } .brick-3 { animation-delay:.8s; }
+@keyframes drop { from { transform:translateY(-22px); opacity:0; } to { transform:translateY(0); opacity:1; } }
+.pick { transform-origin:60% 100%; animation:swing .3s ease-in .25s 4 alternate; }
+@keyframes swing { from { transform:rotate(-35deg); } to { transform:rotate(18deg); } }
+.spark { opacity:0; animation:spark .5s ease-out both; }
+.spark-0 { --sx:-10px; --sy:-8px; animation-delay:.55s; } .spark-1 { --sx:-4px; --sy:-13px; animation-delay:.58s; } .spark-2 { --sx:6px; --sy:-10px; animation-delay:1.15s; }
+.spark-3 { --sx:-12px; --sy:-2px; animation-delay:1.18s; } .spark-4 { --sx:3px; --sy:-14px; animation-delay:1.2s; }
+@keyframes spark { 0% { opacity:1; transform:translate(0,0); } 100% { opacity:0; transform:translate(var(--sx), var(--sy)); } }
+.fly { position:fixed; z-index:20; font-size:20px; pointer-events:none; transform:translate(-50%,-50%); animation:fly .9s cubic-bezier(.5,-.3,.7,1) both; }
+@keyframes fly { 0% { transform:translate(-50%,-50%) scale(.6); opacity:0; } 15% { opacity:1; transform:translate(-50%,-80%) scale(1.3); } 100% { transform:translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(.7); opacity:.2; } }
+.pcard.bump { animation:bump .35s ease; }
+@keyframes bump { 50% { transform:scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .vig, .vig *, .fly { animation-duration:1ms !important; animation-iteration-count:1 !important; } }
+.fx .vig-scale { transform-box:view-box; transform-origin:0 0; }
+
+.hl-fill { fill:#ffd76a; opacity:0; animation:hl-fill 1.9s ease-out both; }
+.hl-edge { fill:none; stroke:#ffe9a8; stroke-width:6; stroke-linejoin:round; opacity:0; animation:hl-edge 1.9s ease-out both; filter:drop-shadow(0 0 6px #ffd76a); }
+.hl-blocked .hl-fill { fill:#1b1b1b; }
+.hl-blocked .hl-edge { stroke:#555; filter:none; }
+@keyframes hl-fill { 0% { opacity:0; } 15% { opacity:.38; } 35% { opacity:.12; } 55% { opacity:.3; } 100% { opacity:0; } }
+@keyframes hl-edge { 0% { opacity:0; stroke-width:12; } 20% { opacity:1; stroke-width:6; } 80% { opacity:.8; } 100% { opacity:0; } }
