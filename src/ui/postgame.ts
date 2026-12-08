@@ -227,7 +227,8 @@ export class PostGameScreen {
         h(
           'p',
           {},
-          `You collected ${me.actualCards} cards from rolls; your placements should have given ${me.expectedCards.toFixed(1)} (${me.luckCards >= 0 ? '+' : ''}${me.luckCards.toFixed(1)}). ` +
+          `You collected ${me.actualCards} cards from rolls; your placements should have given ${me.expectedCards.toFixed(1)} (${me.luckCards >= 0 ? '+' : ''}${me.luckCards.toFixed(1)}): ` +
+            `the dice gave ${me.diceLuckCards >= 0 ? '+' : ''}${me.diceLuckCards.toFixed(1)} and the ${t.names.robber} took ${me.blockedByRobber} on rolls that should have paid you. ` +
             `Counting early rolls more, because early cards snowball: ${me.weightedLuckCards >= 0 ? '+' : ''}${me.weightedLuckCards.toFixed(1)} cards.`,
         ),
       ),
@@ -242,9 +243,9 @@ export class PostGameScreen {
       h(
         'table',
         { class: 'tbl' },
-        h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
+        h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
         ...L.players.map((p) =>
-          h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, `${p.percentile}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
+          h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, `${p.diceLuckCards >= 0 ? '+' : ''}${p.diceLuckCards.toFixed(1)}`), h('td', {}, `${p.percentile}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
         ),
       ),
     );

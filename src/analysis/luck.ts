@@ -3,10 +3,10 @@ import type { ReplayStep } from '../engine/record';
 import type { GameState, PlayerId } from '../engine/types';
 
 /** Cards `p` would receive if `total` were rolled now (robber respected, bank limits ignored). */
-export function cardsOnRoll(s: GameState, p: PlayerId, total: number): number {
+export function cardsOnRoll(s: GameState, p: PlayerId, total: number, ignoreRobber = false): number {
   let n = 0;
   for (const h of s.board.hexes) {
-    if (h.token !== total || h.terrain === 'desert' || h.id === s.robberHex) continue;
+    if (h.token !== total || h.terrain === 'desert' || (!ignoreRobber && h.id === s.robberHex)) continue;
     for (const v of h.vertices) {
       const b = s.buildings[v];
       if (b && b.owner === p) n += (b.kind === 'city' ? 2 : 1) * s.config.yieldPerTile[h.terrain];
@@ -20,8 +20,10 @@ export interface PlayerLuck {
   rolls: number;
   actualCards: number;
   expectedCards: number;
-  /** actual - expected, in cards. */
+  /** actual - expected, in cards. Expected ignores the robber, so cards it blocked count as bad luck. */
   luckCards: number;
+  /** The dice alone: cards the rolls would have given (blocked ones included) minus expected. */
+  diceLuckCards: number;
   /** Same, but early rolls count more because early cards compound. */
   weightedLuckCards: number;
   /** z-score of actual vs expected production, and the matching percentile (0..100). */
@@ -61,6 +63,7 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
   const acc = [...Array(n).keys()].map((p) => ({
     player: p,
     actual: 0,
+    diceActual: 0,
     expected: 0,
     variance: 0,
     weighted: 0,
@@ -83,7 +86,7 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
       let e2 = 0;
       for (let k = 2; k <= 12; k++) {
         if (k === 7) continue;
-        const c = cardsOnRoll(st.before, a.player, k);
+        const c = cardsOnRoll(st.before, a.player, k, true);
         const pk = PIPS[k] / 36;
         e += pk * c;
         e2 += pk * c * c;
@@ -98,6 +101,7 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
         .filter((ev) => ev.type === 'produced' && ev.player === a.player)
         .reduce((s, ev) => s + (ev.type === 'produced' ? ev.amount : 0), 0);
       a.actual += got;
+      a.diceActual += got + st.events.filter((ev) => ev.type === 'blocked' && ev.player === a.player).reduce((s2, ev) => s2 + (ev.type === 'blocked' ? ev.amount : 0), 0);
       a.expected += e;
       a.variance += e2 - e * e;
       a.weighted += w * (got - e);
@@ -138,6 +142,7 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
         actualCards: a.actual,
         expectedCards: a.expected,
         luckCards: a.actual - a.expected,
+        diceLuckCards: a.diceActual - a.expected,
         weightedLuckCards: a.weightSum > 0 ? (a.weighted / a.weightSum) * totalRolls : 0,
         z,
         percentile: Math.round(normCdf(z) * 100),

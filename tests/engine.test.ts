@@ -141,6 +141,7 @@ describe('analysis', async () => {
       expect(p.actualCards).toBeGreaterThan(0);
       expect(p.percentile).toBeGreaterThanOrEqual(0);
       expect(p.percentile).toBeLessThanOrEqual(100);
+      expect(p.luckCards).toBeCloseTo(p.diceLuckCards - p.blockedByRobber, 6);
     }
   });
 
