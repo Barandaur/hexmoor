@@ -81,13 +81,23 @@ export type Phase =
   | 'main'
   | 'roadBuilding'
   | 'tradeResponse'
+  | 'tradeChoose'
   | 'gameOver';
 
+export type TradeResponse =
+  | { kind: 'pending' }
+  | { kind: 'accept' }
+  | { kind: 'reject' }
+  /** A counter-proposal, expressed from the proposer's side: what the proposer would give and get. */
+  | { kind: 'counter'; give: ResourceBag; get: ResourceBag };
+
+/** A public offer: every other player answers, then the proposer picks a partner or cancels. */
 export interface TradeOffer {
   from: PlayerId;
-  to: PlayerId;
   give: ResourceBag; // what `from` gives
   get: ResourceBag; // what `from` receives
+  order: PlayerId[];
+  responses: Record<number, TradeResponse>;
 }
 
 export interface GameState {
@@ -137,8 +147,12 @@ export type Action =
   | { type: 'playYearOfPlenty'; player: PlayerId; resources: [Resource, Resource] }
   | { type: 'playMonopoly'; player: PlayerId; resource: Resource }
   | { type: 'bankTrade'; player: PlayerId; give: Resource; get: Resource }
-  | { type: 'offerTrade'; player: PlayerId; to: PlayerId; give: ResourceBag; get: ResourceBag }
+  | { type: 'offerTrade'; player: PlayerId; give: ResourceBag; get: ResourceBag }
   | { type: 'respondTrade'; player: PlayerId; accept: boolean }
+  | { type: 'counterTrade'; player: PlayerId; give: ResourceBag; get: ResourceBag }
+  | { type: 'confirmTrade'; player: PlayerId; with: PlayerId }
+  | { type: 'acceptCounter'; player: PlayerId; from: PlayerId }
+  | { type: 'cancelTrade'; player: PlayerId }
   | { type: 'endTurn'; player: PlayerId };
 
 export type GameEvent =
@@ -153,7 +167,9 @@ export type GameEvent =
   | { type: 'playedDev'; player: PlayerId; card: DevCard }
   | { type: 'monopolized'; player: PlayerId; resource: Resource; amount: number }
   | { type: 'traded'; from: PlayerId; to: PlayerId | 'bank'; give: ResourceBag; get: ResourceBag }
-  | { type: 'tradeRejected'; from: PlayerId; to: PlayerId }
+  | { type: 'tradeOffered'; from: PlayerId; give: ResourceBag; get: ResourceBag }
+  | { type: 'tradeAnswered'; from: PlayerId; by: PlayerId; response: TradeResponse }
+  | { type: 'tradeRejected'; from: PlayerId }
   | { type: 'longestRoad'; player: PlayerId | null; length: number }
   | { type: 'largestArmy'; player: PlayerId | null; knights: number }
   | { type: 'robberMoved'; player: PlayerId; hex: number }

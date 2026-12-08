@@ -51,3 +51,22 @@ export function finalState(rec: GameRecord): GameState {
   for (const a of rec.actions) s = applyAction(s, a).state;
   return s;
 }
+
+/**
+ * Replays as far as the record stays legal under the current rules engine. Saved games from an older
+ * build can contain actions the engine no longer accepts; those and everything after them are dropped.
+ */
+export function replayValidPrefix(rec: GameRecord): { steps: ReplayStep[]; dropped: number } {
+  let s = createGame(rec.seed, rec.players, rec.rules);
+  const steps: ReplayStep[] = [];
+  for (let i = 0; i < rec.actions.length; i++) {
+    try {
+      const r = applyAction(s, rec.actions[i]);
+      steps.push({ index: i, action: rec.actions[i], events: r.events, before: s, after: r.state });
+      s = r.state;
+    } catch {
+      return { steps, dropped: rec.actions.length - i };
+    }
+  }
+  return { steps, dropped: 0 };
+}

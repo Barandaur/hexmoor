@@ -131,7 +131,23 @@ let screen: { destroy(): void } | null = null;
 function show(next: () => { destroy(): void } | null) {
   screen?.destroy();
   clear(root);
-  screen = next();
+  try {
+    screen = next();
+  } catch (e) {
+    console.error(e);
+    screen = null;
+    clear(root);
+    root.append(
+      h(
+        'div',
+        { class: 'home' },
+        h('h2', {}, 'Something went wrong'),
+        h('pre', { class: 'log full' }, String((e as Error)?.stack ?? e)),
+        h('button', { class: 'btn primary big', onclick: () => (saveInProgress(null), home()) }, 'Discard the saved game and go to the menu'),
+        h('button', { class: 'btn big', onclick: () => home() }, 'Back to the menu'),
+      ),
+    );
+  }
 }
 
 function bots(): Record<number, Bot> {

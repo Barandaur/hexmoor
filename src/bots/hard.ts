@@ -1,5 +1,5 @@
-import { applyAction, hasBag, legalActions, MAX_OFFERS_PER_TURN, publicVP } from '../engine/game';
-import { type Action, type GameState, type PlayerId, type Resource, RESOURCES, bagOf, bagTotal } from '../engine/types';
+import { applyAction, cloneState, hasBag, legalActions, MAX_OFFERS_PER_TURN, publicVP } from '../engine/game';
+import { type Action, type GameState, type PlayerId, type Resource, type ResourceBag, RESOURCES, bagOf, bagTotal } from '../engine/types';
 import { evaluate } from './eval';
 import { scoreActions } from './search';
 import type { Bot } from './types';
@@ -18,6 +18,7 @@ export class HardBot implements Bot {
     if (actions.length === 1) return actions[0];
     if (s.phase === 'roll') return this.rollPhase(s, p, actions);
     if (s.phase === 'tradeResponse') return this.respond(s, p);
+    if (s.phase === 'tradeChoose') return this.choose(s, p, actions);
     if (s.phase === 'main') {
       const offer = this.maybeOffer(s, p);
       const scored = scoreActions(s, p, actions);
@@ -43,11 +44,34 @@ export class HardBot implements Bot {
   private respond(s: GameState, p: PlayerId): Action {
     const t = s.pendingTrade!;
     const reject: Action = { type: 'respondTrade', player: p, accept: false };
-    if (!hasBag(s.players[p].hand, t.get)) return reject;
     if (publicVP(s, t.from) >= s.config.vpToWin - 2) return reject;
     const before = evaluate(s, p);
-    const after = evaluate(applyAction(s, { type: 'respondTrade', player: p, accept: true }).state, p);
-    return after > before + 3 ? { type: 'respondTrade', player: p, accept: true } : reject;
+    if (hasBag(s.players[p].hand, t.get) && evaluate(swap(s, t.from, p, t.give, t.get), p) > before + 3)
+      return { type: 'respondTrade', player: p, accept: true };
+    let best: { give: ResourceBag; get: ResourceBag; gain: number } | null = null;
+    for (const c of counterCandidates(s, p, t.give, t.get)) {
+      const after = swap(s, t.from, p, c.give, c.get);
+      const mine = evaluate(after, p) - before;
+      const theirs = evaluate(after, t.from) - evaluate(s, t.from);
+      if (mine > 3 && theirs > -2 && (!best || mine > best.gain)) best = { ...c, gain: mine };
+    }
+    return best ? { type: 'counterTrade', player: p, give: best.give, get: best.get } : reject;
+  }
+
+  private choose(s: GameState, p: PlayerId, actions: Action[]): Action {
+    const cancel: Action = actions.find((a) => a.type === 'cancelTrade')!;
+    const base = evaluate(applyAction(s, cancel).state, p);
+    let best: Action = cancel;
+    let bestValue = base + 1;
+    for (const a of actions) {
+      if (a === cancel) continue;
+      const v = evaluate(applyAction(s, a).state, p);
+      if (v > bestValue) {
+        best = a;
+        bestValue = v;
+      }
+    }
+    return best;
   }
 
   /** Offer 1:1 for the single card missing from a settlement or city, paying with a surplus card. */
@@ -68,15 +92,41 @@ export class HardBot implements Bot {
         (a, b) => me.hand[b] - cost[b] - (me.hand[a] - cost[a]),
       )[0] as Resource | undefined;
       if (!spare) continue;
-      const partners = s.players
-        .filter((o) => o.id !== p && o.hand[want] > 0 && publicVP(s, o.id) < s.config.vpToWin - 2)
-        .sort((a, b) => publicVP(s, a.id) - publicVP(s, b.id));
-      // Offers this turn rotate through partners so we never spam the same one.
-      const partner = partners[s.tradeOffersThisTurn];
-      if (!partner) continue;
+      if (!s.players.some((o) => o.id !== p && o.hand[want] > 0)) continue;
       if (bagTotal(me.hand) === 0) continue;
-      return { type: 'offerTrade', player: p, to: partner.id, give: bagOf({ [spare]: 1 }), get: bagOf({ [want]: 1 }) };
+      const give = s.tradeOffersThisTurn === 0 ? 1 : Math.min(2, me.hand[spare] - cost[spare]);
+      return { type: 'offerTrade', player: p, give: bagOf({ [spare]: give }), get: bagOf({ [want]: 1 }) };
     }
     return null;
   }
+}
+
+/** State after `from` gives `give` to `to` and receives `get` from them. */
+function swap(s: GameState, from: PlayerId, to: PlayerId, give: ResourceBag, get: ResourceBag): GameState {
+  const n = cloneState(s);
+  n.pendingTrade = null;
+  n.phase = 'main';
+  for (const r of RESOURCES) {
+    n.players[from].hand[r] += get[r] - give[r];
+    n.players[to].hand[r] += give[r] - get[r];
+  }
+  return n;
+}
+
+/** Small tweaks of an offer a responder might propose back: ask for one more, give one less, or swap what they hand over. */
+function counterCandidates(s: GameState, p: PlayerId, give: ResourceBag, get: ResourceBag) {
+  const t = s.pendingTrade!;
+  const proposer = s.players[t.from].hand;
+  const mine = s.players[p].hand;
+  const out: { give: ResourceBag; get: ResourceBag }[] = [];
+  for (const r of RESOURCES) {
+    if (get[r] > 0) continue;
+    if (proposer[r] > give[r]) out.push({ give: { ...give, [r]: give[r] + 1 }, get: { ...get } });
+  }
+  for (const r of RESOURCES) if (get[r] > 1) out.push({ give: { ...give }, get: { ...get, [r]: get[r] - 1 } });
+  for (const r of RESOURCES) {
+    if (mine[r] < 1 || give[r] > 0) continue;
+    for (const w of RESOURCES) if (w !== r && proposer[w] > 0 && get[w] === 0) out.push({ give: bagOf({ [w]: 1 }), get: bagOf({ [r]: 1 }) });
+  }
+  return out.filter((c) => hasBag(mine, c.get) && hasBag(proposer, c.give) && !RESOURCES.some((r) => c.give[r] > 0 && c.get[r] > 0));
 }

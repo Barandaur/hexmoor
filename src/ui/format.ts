@@ -29,8 +29,16 @@ export function formatEvent(s: GameState, ev: GameEvent, t: Theme): string | nul
       return `💰 ${who(ev.player)} took ${ev.amount} ${n.resources[ev.resource]}`;
     case 'traded':
       return `🔁 ${who(ev.from)} traded ${describeBag(ev.give, t)} for ${describeBag(ev.get, t)} with ${ev.to === 'bank' ? 'the bank' : who(ev.to)}`;
+    case 'tradeOffered':
+      return `📣 ${who(ev.from)} offers ${describeBag(ev.give, t)} for ${describeBag(ev.get, t)}`;
+    case 'tradeAnswered':
+      return ev.response.kind === 'accept'
+        ? `   ${who(ev.by)} accepts`
+        : ev.response.kind === 'counter'
+          ? `   ${who(ev.by)} counters: ${describeBag(ev.response.get, t)} for ${describeBag(ev.response.give, t)}`
+          : `   ${who(ev.by)} declines`;
     case 'tradeRejected':
-      return `✋ ${who(ev.to)} declined ${who(ev.from)}'s offer`;
+      return `✋ ${who(ev.from)}'s offer: no deal`;
     case 'longestRoad':
       return ev.player === null ? `${n.longestRoad} is unclaimed` : `🏅 ${who(ev.player)} takes ${n.longestRoad} (${ev.length})`;
     case 'largestArmy':

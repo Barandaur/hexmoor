@@ -62,6 +62,10 @@ export function categoryOf(a: Action): MistakeCategory {
     case 'bankTrade':
     case 'offerTrade':
     case 'respondTrade':
+    case 'counterTrade':
+    case 'confirmTrade':
+    case 'acceptCounter':
+    case 'cancelTrade':
       return 'trade';
     case 'playKnight':
     case 'playMonopoly':
@@ -92,7 +96,7 @@ export function reviewStep(st: ReplayStep): MoveReview | null {
     action: a,
     positionValue: evaluate(s, a.player),
   };
-  if (a.type === 'offerTrade') {
+  if (a.type === 'offerTrade' || a.type === 'counterTrade') {
     return { ...base, grade: 'ungraded', category: 'trade', loss: 0, best: null, alternatives: [], chosenValue: 0 };
   }
   const legal = legalActions(s);

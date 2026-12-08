@@ -179,3 +179,9 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 .hl-blocked .hl-edge { stroke:#555; filter:none; }
 @keyframes hl-fill { 0% { opacity:0; } 15% { opacity:.38; } 35% { opacity:.12; } 55% { opacity:.3; } 100% { opacity:0; } }
 @keyframes hl-edge { 0% { opacity:0; stroke-width:12; } 20% { opacity:1; stroke-width:6; } 80% { opacity:.8; } 100% { opacity:0; } }
+
+.answer { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid #2a4a5c; }
+.answer.no { color:var(--muted); }
+.counter { border-top:1px solid #2a4a5c; margin-top:8px; padding-top:6px; }
+.answers { margin:6px 0; }
+.modal-box .tabs { margin:4px 0 8px; }

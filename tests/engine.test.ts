@@ -172,10 +172,75 @@ describe('review catches bad play', async () => {
       return acts[rng.int(acts.length)];
     },
   };
-  it('a random player gets low accuracy and blunders', () => {
+  it('a random player scores well below a hard bot and blunders', () => {
     const { record } = simulate(8, [randomBot, new HardBot(), new HardBot(), new HardBot()], STANDARD_RULES, 3000);
-    const sum = summarize(reviewGame(replay(record), 0), 0);
-    expect(sum.accuracy).toBeLessThan(70);
-    expect(sum.counts.blunder + sum.counts.mistake).toBeGreaterThan(5);
+    const steps = replay(record);
+    const random = summarize(reviewGame(steps, 0), 0);
+    const hard = summarize(reviewGame(steps, 1), 1);
+    expect(random.accuracy).toBeLessThan(hard.accuracy - 15);
+    expect(random.counts.blunder + random.counts.mistake).toBeGreaterThan(5);
   }, 120_000);
+});
+
+describe('public trades', () => {
+  function mainPhaseState() {
+    const bots = [new HardBot(), new HardBot(), new HardBot(), new HardBot()];
+    let st = createGame(21, players);
+    while (st.phase !== 'main') st = applyAction(st, bots[0].chooseAction(st, actorOf(st))).state;
+    return st;
+  }
+  const actorOf = (st: GameState) => {
+    const legal = legalActions(st);
+    return legal[0].player;
+  };
+  function withHands(st: GameState, hands: Record<number, Partial<Record<string, number>>>) {
+    const n = { ...st, players: st.players.map((p) => ({ ...p, hand: { ...p.hand } })), bank: { ...st.bank } };
+    for (const p of n.players) for (const r of RESOURCES) {
+      n.bank[r] += p.hand[r];
+      p.hand[r] = 0;
+    }
+    for (const [pid, h] of Object.entries(hands))
+      for (const [r, k] of Object.entries(h)) {
+        n.players[+pid].hand[r as (typeof RESOURCES)[number]] = k!;
+        n.bank[r as (typeof RESOURCES)[number]] -= k!;
+      }
+    return n;
+  }
+  const bag = (o: Partial<Record<string, number>>) => ({ wood: 0, brick: 0, wool: 0, grain: 0, ore: 0, ...o });
+
+  it('goes to every other player in seat order, then lets the proposer choose among acceptors and counters', () => {
+    let st = mainPhaseState();
+    const me = st.current;
+    const [a, b, c] = [1, 2, 3].map((k) => (me + k) % 4);
+    st = withHands(st, { [me]: { wood: 3 }, [a]: { ore: 2 }, [b]: { ore: 1, brick: 2 }, [c]: {} });
+    st = applyAction(st, { type: 'offerTrade', player: me, give: bag({ wood: 1 }), get: bag({ ore: 1 }) }).state;
+    expect(st.phase).toBe('tradeResponse');
+    expect(legalActions(st)[0].player).toBe(a);
+    st = applyAction(st, { type: 'respondTrade', player: a, accept: true }).state;
+    st = applyAction(st, { type: 'counterTrade', player: b, give: bag({ wood: 2 }), get: bag({ brick: 1 }) }).state;
+    expect(() => applyAction(st, { type: 'respondTrade', player: c, accept: true })).toThrow(IllegalAction);
+    st = applyAction(st, { type: 'respondTrade', player: c, accept: false }).state;
+    expect(st.phase).toBe('tradeChoose');
+    const choices = legalActions(st).map((x) => x.type).sort();
+    expect(choices).toEqual(['acceptCounter', 'cancelTrade', 'confirmTrade']);
+    const after = applyAction(st, { type: 'acceptCounter', player: me, from: b }).state;
+    expect(after.players[me].hand.wood).toBe(1);
+    expect(after.players[me].hand.brick).toBe(1);
+    expect(after.players[b].hand.wood).toBe(2);
+    expect(after.phase).toBe('main');
+    conservation(after);
+    const alt = applyAction(st, { type: 'confirmTrade', player: me, with: a }).state;
+    expect(alt.players[me].hand.ore).toBe(1);
+    expect(alt.players[a].hand.wood).toBe(1);
+  });
+
+  it('returns to the proposer turn when nobody is interested', () => {
+    let st = mainPhaseState();
+    const me = st.current;
+    st = withHands(st, { [me]: { wool: 1 } });
+    st = applyAction(st, { type: 'offerTrade', player: me, give: bag({ wool: 1 }), get: bag({ ore: 1 }) }).state;
+    for (let k = 0; k < 3; k++) st = applyAction(st, { type: 'respondTrade', player: legalActions(st)[0].player, accept: false }).state;
+    expect(st.phase).toBe('main');
+    expect(st.pendingTrade).toBeNull();
+  });
 });

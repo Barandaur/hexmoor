@@ -11,6 +11,7 @@ import {
   type PlayerState,
   type Resource,
   type ResourceBag,
+  type TradeResponse,
   RESOURCES,
   bagTotal,
   emptyBag,
@@ -95,7 +96,12 @@ export function cloneState(s: GameState): GameState {
     setupOrder: s.setupOrder,
     pendingDiscards: { ...s.pendingDiscards },
     pendingTrade: s.pendingTrade
-      ? { ...s.pendingTrade, give: { ...s.pendingTrade.give }, get: { ...s.pendingTrade.get } }
+      ? {
+          ...s.pendingTrade,
+          give: { ...s.pendingTrade.give },
+          get: { ...s.pendingTrade.get },
+          responses: { ...s.pendingTrade.responses },
+        }
       : null,
     lastRoll: s.lastRoll ? [s.lastRoll[0], s.lastRoll[1]] : null,
     stealCandidates: [...s.stealCandidates],
@@ -110,7 +116,10 @@ export function actor(s: GameState): PlayerId {
     const ids = Object.keys(s.pendingDiscards).map(Number).sort((a, b) => a - b);
     return ids[0];
   }
-  if (s.phase === 'tradeResponse' && s.pendingTrade) return s.pendingTrade.to;
+  if (s.phase === 'tradeResponse' && s.pendingTrade) {
+    const t = s.pendingTrade;
+    return t.order.find((p) => t.responses[p].kind === 'pending') ?? t.from;
+  }
   return s.current;
 }
 
@@ -266,6 +275,16 @@ export function legalActions(s: GameState): Action[] {
       out.push({ type: 'respondTrade', player: p, accept: false });
       if (hasBag(me.hand, s.pendingTrade!.get)) out.push({ type: 'respondTrade', player: p, accept: true });
       return out;
+    case 'tradeChoose': {
+      const t = s.pendingTrade!;
+      out.push({ type: 'cancelTrade', player: p });
+      for (const o of t.order) {
+        const r = t.responses[o];
+        if (r.kind === 'accept') out.push({ type: 'confirmTrade', player: p, with: o });
+        if (r.kind === 'counter') out.push({ type: 'acceptCounter', player: p, from: o });
+      }
+      return out;
+    }
     case 'roll':
       out.push({ type: 'roll', player: p });
       break;
@@ -554,29 +573,72 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
     }
     case 'offerTrade': {
       if (s.phase !== 'main') fail('wrong phase');
-      if (a.to === a.player || !s.players[a.to]) fail('bad trade partner');
       if (s.tradeOffersThisTurn >= MAX_OFFERS_PER_TURN) fail('too many offers this turn');
-      if (bagTotal(a.give) === 0 || bagTotal(a.get) === 0) fail('trade must exchange something');
-      if (RESOURCES.some((r) => a.give[r] > 0 && a.get[r] > 0)) fail('cannot give and get the same resource');
+      if (!validTradeShape(a.give, a.get)) fail('a trade must exchange different resources on both sides');
       if (!hasBag(me.hand, a.give)) fail('you do not hold those cards');
       s.tradeOffersThisTurn++;
-      s.pendingTrade = { from: a.player, to: a.to, give: { ...a.give }, get: { ...a.get } };
+      const order = s.players.map((_, i) => (a.player + 1 + i) % s.players.length).filter((x) => x !== a.player);
+      const responses: Record<number, TradeResponse> = {};
+      for (const o of order) responses[o] = { kind: 'pending' };
+      s.pendingTrade = { from: a.player, give: { ...a.give }, get: { ...a.get }, order, responses };
       s.phase = 'tradeResponse';
+      ev.push({ type: 'tradeOffered', from: a.player, give: { ...a.give }, get: { ...a.get } });
       break;
     }
-    case 'respondTrade': {
+    case 'respondTrade':
+    case 'counterTrade': {
       if (s.phase !== 'tradeResponse' || !s.pendingTrade) fail('no pending trade');
       const t = s.pendingTrade!;
-      const them = s.players[t.to];
-      const from = s.players[t.from];
-      if (a.accept) {
-        if (!hasBag(them.hand, t.get) || !hasBag(from.hand, t.give)) fail('cards no longer available');
-        sub(from.hand, t.give);
-        add(them.hand, t.give);
-        sub(them.hand, t.get);
-        add(from.hand, t.get);
-        ev.push({ type: 'traded', from: t.from, to: t.to, give: t.give, get: t.get });
-      } else ev.push({ type: 'tradeRejected', from: t.from, to: t.to });
+      let response: TradeResponse;
+      if (a.type === 'respondTrade') {
+        if (a.accept && !hasBag(me.hand, t.get)) fail('you do not hold the cards asked for');
+        response = { kind: a.accept ? 'accept' : 'reject' };
+      } else {
+        if (!validTradeShape(a.give, a.get)) fail('a counter must exchange different resources on both sides');
+        if (!hasBag(me.hand, a.get)) fail('you do not hold the cards your counter gives');
+        if (!hasBag(s.players[t.from].hand, a.give)) fail('the proposer does not hold those cards');
+        response = { kind: 'counter', give: { ...a.give }, get: { ...a.get } };
+      }
+      t.responses[a.player] = response;
+      ev.push({ type: 'tradeAnswered', from: t.from, by: a.player, response });
+      if (t.order.every((o) => t.responses[o].kind !== 'pending')) {
+        const interest = t.order.some((o) => t.responses[o].kind === 'accept' || t.responses[o].kind === 'counter');
+        if (interest) s.phase = 'tradeChoose';
+        else {
+          ev.push({ type: 'tradeRejected', from: t.from });
+          s.pendingTrade = null;
+          s.phase = 'main';
+        }
+      }
+      break;
+    }
+    case 'confirmTrade':
+    case 'acceptCounter':
+    case 'cancelTrade': {
+      if (s.phase !== 'tradeChoose' || !s.pendingTrade) fail('no trade to settle');
+      const t = s.pendingTrade!;
+      if (a.type !== 'cancelTrade') {
+        const partner = a.type === 'confirmTrade' ? a.with : a.from;
+        const r = t.responses[partner];
+        let give = t.give;
+        let get = t.get;
+        if (a.type === 'confirmTrade') {
+          if (r?.kind !== 'accept') fail('that player did not accept');
+        } else {
+          if (r?.kind !== 'counter') fail('that player did not counter');
+          if (r.kind === 'counter') {
+            give = r.give;
+            get = r.get;
+          }
+        }
+        const them = s.players[partner];
+        if (!hasBag(them.hand, get) || !hasBag(me.hand, give)) fail('cards no longer available');
+        sub(me.hand, give);
+        add(them.hand, give);
+        sub(them.hand, get);
+        add(me.hand, get);
+        ev.push({ type: 'traded', from: a.player, to: partner, give: { ...give }, get: { ...get } });
+      } else ev.push({ type: 'tradeRejected', from: a.player });
       s.pendingTrade = null;
       s.phase = 'main';
       break;
@@ -611,6 +673,11 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
 }
 
 export const MAX_OFFERS_PER_TURN = 3;
+
+function validTradeShape(give: ResourceBag, get: ResourceBag): boolean {
+  if (bagTotal(give) === 0 || bagTotal(get) === 0) return false;
+  return !RESOURCES.some((r) => give[r] > 0 && get[r] > 0);
+}
 
 function produce(s: GameState, total: number, ev: GameEvent[]) {
   // Gather demand per resource first so bank shortages follow the official rule.

@@ -66,9 +66,17 @@ export function describeAction(s: GameState, a: Action, t: Theme): string {
     case 'bankTrade':
       return `Trade ${t.icons[a.give]} for ${t.icons[a.get]} with the bank`;
     case 'offerTrade':
-      return `Offer ${who(a.to)} ${describeBag(a.give, t)} for ${describeBag(a.get, t)}`;
+      return `Offer everyone ${describeBag(a.give, t)} for ${describeBag(a.get, t)}`;
     case 'respondTrade':
       return a.accept ? 'Accept the trade' : 'Decline the trade';
+    case 'counterTrade':
+      return `Counter: they give ${describeBag(a.give, t)}, you give ${describeBag(a.get, t)}`;
+    case 'confirmTrade':
+      return `Trade with ${who(a.with)}`;
+    case 'acceptCounter':
+      return `Accept ${who(a.from)}'s counter`;
+    case 'cancelTrade':
+      return 'Cancel the trade';
     case 'endTurn':
       return 'End turn';
   }

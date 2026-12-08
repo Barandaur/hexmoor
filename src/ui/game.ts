@@ -1,6 +1,6 @@
 import type { Bot } from '../bots/types';
 import { actor, applyAction, createGame, IllegalAction, legalActions, longestRoadLength, publicVP, totalVP, tradeRate } from '../engine/game';
-import { replay, type GameRecord } from '../engine/record';
+import { replayValidPrefix, type GameRecord } from '../engine/record';
 import { type Action, type GameEvent, type GameState, type Resource, type ResourceBag, RESOURCES, bagTotal, emptyBag } from '../engine/types';
 import type { Theme } from '../themes/theme';
 import { saveInProgress } from '../store/history';
@@ -11,7 +11,7 @@ import { formatEvents } from './format';
 import { Fx } from './fx';
 import { Sea } from './sea';
 
-type Mode = null | 'road' | 'settlement' | 'city' | 'bank' | 'offer';
+type Mode = null | 'road' | 'settlement' | 'city' | 'trade';
 
 export interface GameScreenOptions {
   record: GameRecord;
@@ -38,7 +38,10 @@ export class GameScreen {
   private toast = '';
   private timer: number | null = null;
   private destroyed = false;
-  private offer = { to: -1, give: emptyBag(), get: emptyBag() };
+  private offer = { give: emptyBag(), get: emptyBag() };
+  private counter = { give: emptyBag(), get: emptyBag() };
+  private countering = false;
+  private tradeTab: 'players' | 'bank' = 'players';
   private bank: { give: Resource | null; get: Resource | null } = { give: null, get: null };
   private discardSel = emptyBag();
   private logOpen = false;
@@ -55,7 +58,11 @@ export class GameScreen {
 
   constructor(private root: HTMLElement, private o: GameScreenOptions) {
     // Rebuild from the record so a resumed game is identical to the original.
-    const steps = replay(o.record);
+    const { steps, dropped } = replayValidPrefix(o.record);
+    if (dropped) {
+      o.record.actions.length = steps.length;
+      this.toast = `This save came from an older version: restored the first ${steps.length} moves and dropped the last ${dropped}.`;
+    }
     this.state = steps.length ? steps[steps.length - 1].after : replayInitial(o.record);
     for (const st of steps) this.log.push(...formatEvents(st.after, st.events, o.theme));
     this.delay = o.botDelay;
@@ -292,7 +299,9 @@ export class GameScreen {
       case 'roadBuilding':
         return `Place a free ${t.names.road.toLowerCase()} (${s.freeRoads} left).`;
       case 'tradeResponse':
-        return 'You have a trade offer.';
+        return 'A trade offer is open: accept, decline or counter.';
+      case 'tradeChoose':
+        return 'Pick who to trade with, or call it off.';
       case 'main':
         if (this.mode === 'road') return `Tap where to build a ${t.names.road.toLowerCase()}.`;
         if (this.mode === 'settlement') return `Tap where to build a ${t.names.settlement.toLowerCase()}.`;
@@ -383,10 +392,29 @@ export class GameScreen {
       btn(`${t.names.settlement} ${costStr(c.settlement)}`, has('buildSettlement'), toggle('settlement'), this.mode === 'settlement' ? 'on' : ''),
       btn(`${t.names.city} ${costStr(c.city)}`, has('buildCity'), toggle('city'), this.mode === 'city' ? 'on' : ''),
       btn(`Dev card ${costStr(c.dev)}`, has('buyDev'), () => this.dispatch({ type: 'buyDev', player: p })),
-      btn('Bank / port', has('bankTrade'), () => ((this.mode = 'bank'), (this.bank = { give: null, get: null }), this.render())),
-      btn('Offer trade', bagTotal(this.me.hand) > 0 && s.tradeOffersThisTurn < 3, () => ((this.mode = 'offer'), (this.offer = { to: -1, give: emptyBag(), get: emptyBag() }), this.render())),
+      btn('🔁 Trade', true, () => {
+        this.mode = 'trade';
+        this.bank = { give: null, get: null };
+        this.offer = { give: emptyBag(), get: emptyBag() };
+        this.render();
+      }),
       ...devBtns,
       btn('End turn ⏭', true, () => this.dispatch({ type: 'endTurn', player: p }), 'primary'),
+    );
+  }
+
+  private responsesView() {
+    const tr = this.state.pendingTrade;
+    if (!tr) return null;
+    const t = this.o.theme;
+    return h(
+      'div',
+      { class: 'answers' },
+      ...tr.order.map((o) => {
+        const r = tr.responses[o];
+        const label = r.kind === 'pending' ? '…' : r.kind === 'accept' ? '✅ accepts' : r.kind === 'reject' ? '✋ declines' : `🔄 counters ${RESOURCES.filter((x) => r.get[x]).map((x) => `${r.get[x]}${t.icons[x]}`).join('')} for ${RESOURCES.filter((x) => r.give[x]).map((x) => `${r.give[x]}${t.icons[x]}`).join('')}`;
+        return h('div', { class: 'muted' }, `${this.state.players[o].name}: ${label}`);
+      }),
     );
   }
 
@@ -455,77 +483,119 @@ export class GameScreen {
       );
     }
 
-    if (s.phase === 'tradeResponse' && s.pendingTrade) {
-      const tr = s.pendingTrade;
-      const bagStr = (b: ResourceBag) => RESOURCES.filter((r) => b[r]).map((r) => `${b[r]} ${t.icons[r]}`).join(' ');
-      return h(
-        'div',
-        { class: 'modal' },
-        h(
-          'div',
-          { class: 'modal-box' },
-          h('h3', {}, `${s.players[tr.from].name} offers a trade`),
-          h('p', {}, `You get ${bagStr(tr.give)} and give ${bagStr(tr.get)}.`),
-          h('div', { class: 'res-row' },
-            h('button', { class: 'btn primary', disabled: !legal.some((a) => a.type === 'respondTrade' && a.accept), onclick: () => this.dispatch({ type: 'respondTrade', player: p, accept: true }) }, 'Accept'),
-            h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'respondTrade', player: p, accept: false }) }, 'Decline'),
-          ),
-        ),
-      );
-    }
-
-    if (this.mode === 'bank') {
-      const b = this.bank;
-      return h(
-        'div',
-        { class: 'modal' },
-        h(
-          'div',
-          { class: 'modal-box' },
-          h('h3', {}, 'Trade with the bank'),
-          h('p', { class: 'muted' }, 'Give'),
-          h('div', { class: 'res-row' }, ...RESOURCES.map((r) => {
-            const rate = tradeRate(s, p, r);
-            return h('button', { class: `btn res${b.give === r ? ' on' : ''}`, disabled: this.me.hand[r] < rate, onclick: () => ((b.give = r), this.render()) }, `${rate}${t.icons[r]}`);
-          })),
-          h('p', { class: 'muted' }, 'Get'),
-          h('div', { class: 'res-row' }, ...RESOURCES.map((r) => h('button', { class: `btn res${b.get === r ? ' on' : ''}`, disabled: r === b.give || s.bank[r] <= 0, onclick: () => ((b.get = r), this.render()) }, `1${t.icons[r]}`))),
-          h('div', { class: 'res-row' },
-            h('button', { class: 'btn primary', disabled: !b.give || !b.get || b.give === b.get, onclick: () => this.dispatch({ type: 'bankTrade', player: p, give: b.give!, get: b.get! }) }, 'Trade'),
-            h('button', { class: 'btn', onclick: () => ((this.mode = null), this.render()) }, 'Cancel'),
-          ),
-        ),
-      );
-    }
-
-    if (this.mode === 'offer') {
-      const o = this.offer;
-      const row = (label: string, bag: ResourceBag, max: (r: Resource) => number) =>
+    const bagStr = (b: ResourceBag) => RESOURCES.filter((r) => b[r]).map((r) => `${b[r]}${t.icons[r]}`).join(' ') || 'nothing';
+    const stepRows = (o: { give: ResourceBag; get: ResourceBag }, giveLabel: string, getLabel: string, giveMax: (r: Resource) => number, getMax: (r: Resource) => number) => {
+      const row = (label: string, bag: ResourceBag, other: ResourceBag, max: (r: Resource) => number) =>
         h('div', {}, h('p', { class: 'muted' }, label), ...RESOURCES.map((r) =>
           h('div', { class: 'stepper' },
             h('span', {}, `${t.icons[r]} ${t.names.resources[r]}`),
             h('button', { class: 'btn sm', disabled: bag[r] <= 0, onclick: () => (bag[r]--, this.render()) }, '−'),
             h('b', {}, String(bag[r])),
-            h('button', { class: 'btn sm', disabled: bag[r] >= max(r), onclick: () => (bag[r]++, ((bag === o.give ? o.get : o.give)[r] = 0), this.render()) }, '+'),
+            h('button', { class: 'btn sm', disabled: bag[r] >= max(r), onclick: () => (bag[r]++, (other[r] = 0), this.render()) }, '+'),
           )));
-      const valid = o.to >= 0 && bagTotal(o.give) > 0 && bagTotal(o.get) > 0;
+      return [row(giveLabel, o.give, o.get, giveMax), row(getLabel, o.get, o.give, getMax)];
+    };
+
+    if (s.phase === 'tradeResponse' && s.pendingTrade) {
+      const tr = s.pendingTrade;
+      const c = this.counter;
+      const canAccept = legal.some((a) => a.type === 'respondTrade' && a.accept);
+      const proposer = s.players[tr.from];
+      const counterValid = bagTotal(c.give) > 0 && bagTotal(c.get) > 0;
       return h(
         'div',
         { class: 'modal' },
         h(
           'div',
           { class: 'modal-box' },
-          h('h3', {}, 'Offer a trade'),
-          h('div', { class: 'res-row' }, ...s.players.filter((x) => x.id !== p).map((x) =>
-            h('button', { class: `btn${o.to === x.id ? ' on' : ''}`, onclick: () => ((o.to = x.id), this.render()) }, `${x.name} (${bagTotal(x.hand)})`))),
-          row('You give', o.give, (r) => this.me.hand[r]),
-          row('You get', o.get, () => 9),
+          h('h3', {}, `${proposer.name} offers everyone a trade`),
+          h('p', {}, `You'd get ${bagStr(tr.give)} and give ${bagStr(tr.get)}.`),
+          this.responsesView(),
           h('div', { class: 'res-row' },
-            h('button', { class: 'btn primary', disabled: !valid, onclick: () => this.dispatch({ type: 'offerTrade', player: p, to: o.to, give: { ...o.give }, get: { ...o.get } }) }, 'Send offer'),
-            h('button', { class: 'btn', onclick: () => ((this.mode = null), this.render()) }, 'Cancel'),
+            h('button', { class: 'btn primary', disabled: !canAccept, onclick: () => this.dispatch({ type: 'respondTrade', player: p, accept: true }) }, 'Accept'),
+            h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'respondTrade', player: p, accept: false }) }, 'Decline'),
+            h('button', { class: `btn${this.countering ? ' on' : ''}`, onclick: () => { this.countering = !this.countering; this.counter = { give: { ...tr.give }, get: { ...tr.get } }; this.render(); } }, 'Counter…'),
           ),
+          this.countering
+            ? h(
+                'div',
+                { class: 'counter' },
+                h('p', { class: 'muted' }, `Propose different terms. ${proposer.name} then accepts or declines.`),
+                ...stepRows(c, `${proposer.name} gives you`, 'You give', (r) => proposer.hand[r], (r) => this.me.hand[r]),
+                h('button', { class: 'btn primary', disabled: !counterValid, onclick: () => { this.countering = false; this.dispatch({ type: 'counterTrade', player: p, give: { ...c.give }, get: { ...c.get } }); } }, 'Send counter'),
+              )
+            : null,
         ),
       );
+    }
+
+    if (s.phase === 'tradeChoose' && s.pendingTrade) {
+      const tr = s.pendingTrade;
+      return h(
+        'div',
+        { class: 'modal' },
+        h(
+          'div',
+          { class: 'modal-box' },
+          h('h3', {}, 'Answers to your offer'),
+          h('p', { class: 'muted' }, `You offered ${bagStr(tr.give)} for ${bagStr(tr.get)}.`),
+          ...tr.order.map((o) => {
+            const r = tr.responses[o];
+            const name = s.players[o].name;
+            if (r.kind === 'accept')
+              return h('div', { class: 'answer ok' }, h('span', {}, `✅ ${name} accepts`), h('button', { class: 'btn primary sm', onclick: () => this.dispatch({ type: 'confirmTrade', player: p, with: o }) }, 'Trade'));
+            if (r.kind === 'counter')
+              return h('div', { class: 'answer counter' }, h('span', {}, `🔄 ${name}: you give ${bagStr(r.give)}, get ${bagStr(r.get)}`), h('button', { class: 'btn sm', onclick: () => this.dispatch({ type: 'acceptCounter', player: p, from: o }) }, 'Accept counter'));
+            return h('div', { class: 'answer no' }, `✋ ${name} declines`);
+          }),
+          h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'cancelTrade', player: p }) }, 'Withdraw offer'),
+        ),
+      );
+    }
+
+    if (this.mode === 'trade') {
+      const tabs = h('div', { class: 'tabs' },
+        h('button', { class: `tab${this.tradeTab === 'players' ? ' on' : ''}`, onclick: () => ((this.tradeTab = 'players'), this.render()) }, 'Players (public offer)'),
+        h('button', { class: `tab${this.tradeTab === 'bank' ? ' on' : ''}`, onclick: () => ((this.tradeTab = 'bank'), this.render()) }, 'Bank / port'),
+      );
+      const close = h('button', { class: 'btn', onclick: () => ((this.mode = null), this.render()) }, 'Close');
+      let body: HTMLElement;
+      if (this.tradeTab === 'bank') {
+        const b = this.bank;
+        const ports = Object.keys(s.buildings)
+          .filter((v) => s.buildings[+v].owner === p && s.board.vertices[+v].port)
+          .map((v) => s.board.vertices[+v].port!);
+        const portText = ports.length
+          ? `Your ports: ${[...new Set(ports)].map((k) => (k === 'generic' ? `${s.config.genericPortRate}:1 any` : `${s.config.specificPortRate}:1 ${t.icons[k]}`)).join(', ')}`
+          : `No ports yet: everything trades at ${s.config.bankRate}:1. Build on a ⚓ coast spot for better rates.`;
+        body = h('div', {},
+          h('p', { class: 'muted' }, portText),
+          h('p', { class: 'muted' }, 'Give (your rate shown)'),
+          h('div', { class: 'res-row' }, ...RESOURCES.map((r) => {
+            const rate = tradeRate(s, p, r);
+            return h('button', { class: `btn res${b.give === r ? ' on' : ''}`, disabled: this.me.hand[r] < rate, title: `${rate}:1`, onclick: () => ((b.give = r), this.render()) }, `${rate}${t.icons[r]} → 1`);
+          })),
+          h('p', { class: 'muted' }, 'Get'),
+          h('div', { class: 'res-row' }, ...RESOURCES.map((r) => h('button', { class: `btn res${b.get === r ? ' on' : ''}`, disabled: r === b.give || s.bank[r] <= 0, onclick: () => ((b.get = r), this.render()) }, `1${t.icons[r]}`))),
+          h('div', { class: 'res-row' },
+            h('button', { class: 'btn primary', disabled: !b.give || !b.get || b.give === b.get || this.me.hand[b.give] < tradeRate(s, p, b.give), onclick: () => this.dispatch({ type: 'bankTrade', player: p, give: b.give!, get: b.get! }) }, 'Trade with bank'),
+            close,
+          ),
+        );
+      } else {
+        const o = this.offer;
+        const valid = bagTotal(o.give) > 0 && bagTotal(o.get) > 0;
+        const left = 3 - s.tradeOffersThisTurn;
+        body = h('div', {},
+          h('p', { class: 'muted' }, `Goes to every player. You choose who to trade with from those who accept or counter. ${left} offer${left === 1 ? '' : 's'} left this turn.`),
+          ...stepRows(o, 'You give', 'You get', (r) => this.me.hand[r], () => 9),
+          h('div', { class: 'res-row' },
+            h('button', { class: 'btn primary', disabled: !valid || left <= 0, onclick: () => this.dispatch({ type: 'offerTrade', player: p, give: { ...o.give }, get: { ...o.get } }) }, '📣 Offer to everyone'),
+            close,
+          ),
+        );
+      }
+      return h('div', { class: 'modal' }, h('div', { class: 'modal-box' }, h('h3', {}, 'Trade'), tabs, body));
     }
     return null;
   }

@@ -23,7 +23,7 @@ for (let i = 0; i < 4000; i++) {
     else await clickFirst('.modal button:has-text("Discard")');
     continue;
   }
-  if (await page.locator('h3:has-text("offers a trade")').count()) { await clickFirst('.modal button:has-text("Decline")'); continue; }
+  if (await page.locator('h3:has-text("offers everyone a trade")').count()) { await clickFirst('.modal button:has-text("Decline")'); continue; }
   if (await clickFirst('circle.target')) continue;
   if (await clickFirst('line.target')) continue;
   if (await clickFirst('g.hex.target')) continue;
