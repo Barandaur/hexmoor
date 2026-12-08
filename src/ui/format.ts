@@ -38,7 +38,7 @@ export function formatEvent(s: GameState, ev: GameEvent, t: Theme): string | nul
           ? `   ${who(ev.by)} counters: ${describeBag(ev.response.get, t)} for ${describeBag(ev.response.give, t)}`
           : `   ${who(ev.by)} declines`;
     case 'tradeRejected':
-      return `✋ ${who(ev.from)}'s offer: no deal`;
+      return `✋ Offer by ${who(ev.from)}: no deal`;
     case 'longestRoad':
       return ev.player === null ? `${n.longestRoad} is unclaimed` : `🏅 ${who(ev.player)} takes ${n.longestRoad} (${ev.length})`;
     case 'largestArmy':
