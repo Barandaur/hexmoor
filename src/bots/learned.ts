@@ -1,13 +1,13 @@
+import { DEFAULT_EVAL_PARAMS, evaluate, type EvalParams } from './eval';
 import { HardBot } from './hard';
-import { learnedEvaluator, type ValueModelWeights } from './model';
-import weights from './weights/learned.json';
+import tuned from './weights/tuned-params.json';
 import type { Bot } from './types';
 
 export class LearnedBot extends HardBot {
   override id = 'learned';
   override label = 'Learned';
-  constructor(w: ValueModelWeights = weights as ValueModelWeights) {
-    super(learnedEvaluator(w));
+  constructor(params: EvalParams = { ...DEFAULT_EVAL_PARAMS, ...tuned }) {
+    super(evaluate, params);
   }
 }
 
