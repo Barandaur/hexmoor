@@ -92,6 +92,13 @@ async function main() {
   const rng = new Rng(+(args.seed ?? 12345));
   const evalSeeds = Array.from({ length: evalGames }, (_, i) => 9_000_000 + i);
   const m = new Array(KEYS.length).fill(0);
+  if (args.validate) {
+    const params = { ...DEFAULT_EVAL_PARAMS, ...JSON.parse(readFileSync(args.validate, 'utf8')) };
+    const seeds = Array.from({ length: evalGames }, (_, i) => +(args.seedBase ?? 8_000_000) + i);
+    const [rate] = await pool(seeds.map((seed) => ({ seed, cand: 0 })), [params], threads);
+    console.log(JSON.stringify({ validate: args.validate, games: evalGames, rate, se: Math.sqrt((rate * (1 - rate)) / evalGames) }));
+    return;
+  }
 
   for (let it = +(args.startIter ?? 0); Date.now() < deadline; it++) {
     const eps = Array.from({ length: lambda }, () => KEYS.map(() => gauss(rng)));
