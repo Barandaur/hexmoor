@@ -98,8 +98,9 @@ async function main() {
   if (args.validate) {
     const params = { ...DEFAULT_EVAL_PARAMS, ...JSON.parse(readFileSync(args.validate, 'utf8')) };
     const seeds = Array.from({ length: evalGames }, (_, i) => +(args.seedBase ?? 8_000_000) + i);
-    const [rate] = await pool(seeds.map((seed) => ({ seed, cand: 0 })), [params], threads);
-    console.log(JSON.stringify({ validate: args.validate, games: evalGames, rate, se: Math.sqrt((rate * (1 - rate)) / evalGames) }));
+    const opp = args.oppParams ? [{ ...DEFAULT_EVAL_PARAMS, ...JSON.parse(readFileSync(args.oppParams, 'utf8')) }] : [];
+    const [rate] = await pool(seeds.map((seed) => ({ seed, cand: 0, opp: opp.length ? [0, 0, 0] : undefined })), [params], threads, opp);
+    console.log(JSON.stringify({ validate: args.validate, opp: args.oppParams ?? 'hard', games: evalGames, rate, se: Math.sqrt((rate * (1 - rate)) / evalGames) }));
     return;
   }
 
