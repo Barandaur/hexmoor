@@ -18,7 +18,12 @@ export interface GameScreenOptions {
   botDelay: number;
   onFinish: (rec: GameRecord) => void;
   onQuit: () => void;
-  audio: { sfx: (k: 'roll' | 'build' | 'steal' | 'win') => void };
+  audio: {
+    sfx: (k: 'roll' | 'build' | 'steal' | 'win') => void;
+    setIntensity: (n: number) => void;
+    toggleMusic: () => void;
+    readonly musicOn: boolean;
+  };
 }
 
 export class GameScreen {
@@ -91,8 +96,17 @@ export class GameScreen {
 
   // ------------------------------------------------------------- rendering
 
+  /** 0 during setup, 1 in normal play, 2 once anyone is within 2 VP of winning. */
+  private intensity(): number {
+    const s = this.state;
+    if (s.phase === 'setupSettlement' || s.phase === 'setupRoad') return 0;
+    const top = Math.max(...s.players.map((p) => (p.id === this.o.human ? totalVP(s, p.id) : publicVP(s, p.id))));
+    return top >= s.config.vpToWin - 2 ? 2 : 1;
+  }
+
   private render() {
     const s = this.state;
+    this.o.audio.setIntensity(this.intensity());
     const t = this.o.theme;
     clear(this.root);
     const legal = actor(s) === this.o.human ? legalActions(s) : [];
@@ -118,7 +132,12 @@ export class GameScreen {
             h('button', { class: 'link', onclick: () => ((this.logOpen = !this.logOpen), this.render()) }, this.logOpen ? 'Hide log' : 'Show log'),
             this.logOpen ? h('div', { class: 'log' }, ...this.log.slice(-80).reverse().map((l) => h('div', {}, l))) : h('div', { class: 'log-last' }, ...this.log.slice(-3).map((l) => h('div', {}, l))),
           ),
-          h('button', { class: 'link quit', onclick: () => confirm('Leave this game? It is saved and you can resume it.') && this.o.onQuit() }, 'Menu'),
+          h(
+            'div',
+            { class: 'row-links' },
+            h('button', { class: 'link quit', onclick: () => confirm('Leave this game? It is saved and you can resume it.') && this.o.onQuit() }, 'Menu'),
+            h('button', { class: 'link', onclick: () => (this.o.audio.toggleMusic(), this.render()) }, this.o.audio.musicOn ? '🔊 Music on' : '🔇 Music off'),
+          ),
         ),
       ),
     );

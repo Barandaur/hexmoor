@@ -99,3 +99,4 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
   .pcard { min-width:0; padding:3px 6px; font-size:.72em; }
   .pvp { font-size:1.1em; }
 }
+.row-links { display:flex; gap:12px; }

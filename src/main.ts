@@ -1,6 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { HardBot } from './bots/hard';
 import type { Bot } from './bots/types';
+import { MusicEngine } from './audio/music';
 import { RULE_PRESETS } from './engine/config';
 import { newRecord, type GameRecord } from './engine/record';
 import { clearHistory, loadHistory, loadInProgress, loadRecord, saveInProgress } from './store/history';
@@ -23,13 +24,15 @@ interface Settings {
   rulesId: string;
   botDelay: number;
   music: boolean;
+  sfx: boolean;
 }
 const settings: Settings = {
   name: 'You',
   themeId: THEMES[0].id,
   rulesId: RULE_PRESETS[0].id,
   botDelay: 450,
-  music: false,
+  music: true,
+  sfx: true,
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -45,19 +48,60 @@ function applyTheme(t: Theme) {
   document.title = t.title;
 }
 
-// Audio: theme packs can provide a music loop and sound effects; nothing plays without them.
+// Audio: theme packs give a music loop URL or a procedural style; the engine also synthesizes SFX.
+// Browsers only allow audio after a user gesture, so the engine is created lazily on the first click.
+let engine: MusicEngine | null = null;
 let music: HTMLAudioElement | null = null;
+let gestureSeen = false;
+function ensureEngine(): MusicEngine | null {
+  if (!gestureSeen) return null;
+  if (!engine) {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return null;
+    engine = new MusicEngine(new Ctx());
+  }
+  if (engine.ctx instanceof AudioContext && engine.ctx.state === 'suspended') void engine.ctx.resume();
+  return engine;
+}
 const audio = {
   sfx(k: 'roll' | 'build' | 'steal' | 'win') {
+    if (!settings.sfx) return;
     const src = theme().sfx?.[k];
     if (src) void new Audio(src).play().catch(() => {});
+    else ensureEngine()?.sfx(k);
+  },
+  setIntensity(n: number) {
+    if (engine) engine.intensity = n;
+  },
+  get musicOn() {
+    return settings.music;
+  },
+  toggleMusic() {
+    settings.music = !settings.music;
+    saveSettings();
+    audio.syncMusic();
   },
   syncMusic() {
     const src = theme().music;
+    const procedural = src?.startsWith('procedural:');
     if (!settings.music || !src) {
       music?.pause();
+      engine?.stop();
       return;
     }
+    if (procedural) {
+      music?.pause();
+      const e = ensureEngine();
+      if (!e) return;
+      const style = src.slice('procedural:'.length);
+      if (e.style.id !== style) {
+        e.stop();
+        e.setStyle(style);
+      }
+      e.start();
+      return;
+    }
+    engine?.stop();
     if (!music || music.src !== src) {
       music?.pause();
       music = new Audio(src);
@@ -66,6 +110,15 @@ const audio = {
     void music.play().catch(() => {});
   },
 };
+document.addEventListener(
+  'pointerdown',
+  () => {
+    if (gestureSeen) return;
+    gestureSeen = true;
+    audio.syncMusic();
+  },
+  { capture: true },
+);
 
 let screen: { destroy(): void } | null = null;
 function show(next: () => { destroy(): void } | null) {
@@ -138,6 +191,8 @@ function home() {
     speed.addEventListener('change', () => ((settings.botDelay = +speed.value), saveSettings()));
     const musicBox = h('input', { type: 'checkbox', checked: settings.music }) as HTMLInputElement;
     musicBox.addEventListener('change', () => ((settings.music = musicBox.checked), saveSettings(), audio.syncMusic()));
+    const sfxBox = h('input', { type: 'checkbox', checked: settings.sfx }) as HTMLInputElement;
+    sfxBox.addEventListener('change', () => ((settings.sfx = sfxBox.checked), saveSettings()));
     root.append(
       h(
         'div',
@@ -155,6 +210,7 @@ function home() {
           h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),
           h('label', {}, 'Bot speed', speed),
           t.music ? h('label', { class: 'row' }, musicBox, 'Music') : null,
+          h('label', { class: 'row' }, sfxBox, 'Sound effects'),
         ),
         h('button', { class: 'btn', onclick: historyScreen }, 'History & progress'),
         h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: (e: Event) => importFile(e) }),
@@ -215,3 +271,25 @@ function historyScreen() {
 }
 
 home();
+
+if (import.meta.env.DEV) {
+  // Test hook: render the soundtrack offline and report loudness, for headless checks.
+  (window as unknown as Record<string, unknown>).__renderMusic = async (style: string, intensity: number, seconds: number, withPcm = false) => {
+    const ctx = new OfflineAudioContext(2, 44100 * seconds, 44100);
+    const e = new MusicEngine(ctx);
+    e.setStyle(style);
+    e.intensity = intensity;
+    e.scheduleAhead(seconds);
+    e.sfx('roll');
+    const buf = await ctx.startRendering();
+    const d = buf.getChannelData(0);
+    let sum = 0;
+    let peak = 0;
+    for (const v of d) {
+      sum += v * v;
+      peak = Math.max(peak, Math.abs(v));
+    }
+    const pcm = Array.from(d, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767));
+    return { rms: Math.sqrt(sum / d.length), peak, clipped: d.filter((v) => Math.abs(v) >= 1).length, pcm: withPcm ? pcm : undefined };
+  };
+}

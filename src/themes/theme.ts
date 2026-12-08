@@ -30,7 +30,7 @@ export interface Theme {
   };
   /** Optional per-terrain tile images (URL or data URI). */
   tileImages?: Partial<Record<TerrainKind, string>>;
-  /** Optional background music loop and SFX. */
+  /** Background music: a URL to a loop, or `procedural:<style>` for the built-in generated soundtrack. */
   music?: string;
   sfx?: Partial<Record<'roll' | 'build' | 'steal' | 'win', string>>;
   fontFamily: string;
@@ -73,6 +73,7 @@ export const DEFAULT_THEME: Theme = {
     accent: '#e6a83a',
     players: ['#e45b5b', '#4f8fe6', '#f2f2f2', '#f0a03a', '#9b6be0', '#4cc39a'],
   },
+  music: 'procedural:hexmoor',
   fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
 };
 
@@ -87,6 +88,7 @@ export const NIGHT_THEME: Theme = {
     terrain: { wood: 'Glowwood', brick: 'Ember fields', wool: 'Silk moor', grain: 'Dew terraces', ore: 'Iron spires', desert: 'Void' },
     robber: 'Eclipse',
   },
+  music: 'procedural:starfall',
   icons: { wood: '✨', brick: '🔥', wool: '🕸️', grain: '💧', ore: '⚙️' },
   colors: {
     ...DEFAULT_THEME.colors,
