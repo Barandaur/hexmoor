@@ -8,6 +8,7 @@ import { renderBoard, type BoardTargets } from './board';
 import { clear, h } from './dom';
 import { DiceOverlay } from './dice';
 import { formatEvents } from './format';
+import { buildHelp, devCardHelp, resourceHelp } from './help';
 import { Fx } from './fx';
 import { Sea } from './sea';
 
@@ -263,7 +264,7 @@ export class GameScreen {
       h('div', { class: 'pvp' }, `${vp} VP`),
       h(
         'div',
-        { class: 'pstats' },
+        { class: 'pstats', 'data-tip': `🂠 resource cards in hand · 🃏 development cards · 🛡 ${t.names.dev.knight}s played · 🛤 longest ${t.names.road.toLowerCase()}` },
         `🂠${bagTotal(p.hand)}  🃏${p.devCards.length}  🛡${p.playedKnights}  🛤${longestRoadLength(s, id)}`,
       ),
       h(
@@ -346,13 +347,15 @@ export class GameScreen {
       'div',
       { class: 'hand' },
       ...RESOURCES.map((r) =>
-        h('div', { class: 'card', style: `--rc:${t.colors.terrain[r]}`, title: t.names.resources[r] }, h('span', { class: 'icon' }, t.icons[r]), h('span', { class: 'count' }, String(me.hand[r]))),
+        h('div', { class: 'card', style: `--rc:${t.colors.terrain[r]}`, 'data-tip': resourceHelp(t, r) }, h('span', { class: 'icon' }, t.icons[r]), h('span', { class: 'count' }, String(me.hand[r]))),
       ),
       me.devCards.length
         ? h(
             'div',
             { class: 'devs' },
-            ...me.devCards.map((d) => h('span', { class: `dev${d.boughtTurn >= s.turn ? ' new' : ''}` }, t.names.dev[d.card])),
+            ...me.devCards.map((d) =>
+              h('span', { class: `dev${d.boughtTurn >= s.turn ? ' new' : ''}`, 'data-tip': devCardHelp(t, s.config, d.card) + (d.boughtTurn >= s.turn ? ' (bought this turn: playable from next turn)' : '') }, t.names.dev[d.card]),
+            ),
           )
         : null,
     );
@@ -364,14 +367,14 @@ export class GameScreen {
     const p = this.o.human;
     if (actor(s) !== p) return h('div', { class: 'controls' });
     const has = (type: Action['type']) => legal.some((a) => a.type === type);
-    const btn = (label: string, enabled: boolean, onclick: () => void, cls = '') => h('button', { class: `btn ${cls}`, disabled: !enabled, onclick }, label);
+    const btn = (label: string, enabled: boolean, onclick: () => void, cls = '', tip?: string) => h('button', { class: `btn ${cls}`, disabled: !enabled, onclick, 'data-tip': tip }, label);
     const c = s.config.costs;
     const costStr = (b: ResourceBag) => RESOURCES.filter((r) => b[r]).map((r) => `${b[r]}${t.icons[r]}`).join('');
     const devBtns = [
-      has('playKnight') && btn(`Play ${t.names.dev.knight}`, true, () => this.dispatch({ type: 'playKnight', player: p }), 'dev'),
-      has('playRoadBuilding') && btn(`Play ${t.names.dev.roadBuilding}`, true, () => this.dispatch({ type: 'playRoadBuilding', player: p }), 'dev'),
-      has('playYearOfPlenty') && btn(`Play ${t.names.dev.yearOfPlenty}`, true, () => this.pickResources(2, (rs) => this.dispatch({ type: 'playYearOfPlenty', player: p, resources: [rs[0], rs[1]] })), 'dev'),
-      has('playMonopoly') && btn(`Play ${t.names.dev.monopoly}`, true, () => this.pickResources(1, (rs) => this.dispatch({ type: 'playMonopoly', player: p, resource: rs[0] })), 'dev'),
+      has('playKnight') && btn(`Play ${t.names.dev.knight}`, true, () => this.dispatch({ type: 'playKnight', player: p }), 'dev', devCardHelp(t, s.config, 'knight')),
+      has('playRoadBuilding') && btn(`Play ${t.names.dev.roadBuilding}`, true, () => this.dispatch({ type: 'playRoadBuilding', player: p }), 'dev', devCardHelp(t, s.config, 'roadBuilding')),
+      has('playYearOfPlenty') && btn(`Play ${t.names.dev.yearOfPlenty}`, true, () => this.pickResources(2, (rs) => this.dispatch({ type: 'playYearOfPlenty', player: p, resources: [rs[0], rs[1]] })), 'dev', devCardHelp(t, s.config, 'yearOfPlenty')),
+      has('playMonopoly') && btn(`Play ${t.names.dev.monopoly}`, true, () => this.pickResources(1, (rs) => this.dispatch({ type: 'playMonopoly', player: p, resource: rs[0] })), 'dev', devCardHelp(t, s.config, 'monopoly')),
     ].filter(Boolean) as HTMLElement[];
 
     if (s.phase === 'roll') return h('div', { class: 'controls' }, btn('🎲 Roll', true, () => this.dispatch({ type: 'roll', player: p }), 'primary'), ...devBtns);
@@ -388,10 +391,10 @@ export class GameScreen {
     return h(
       'div',
       { class: 'controls' },
-      btn(`${t.names.road} ${costStr(c.road)}`, has('buildRoad'), toggle('road'), this.mode === 'road' ? 'on' : ''),
-      btn(`${t.names.settlement} ${costStr(c.settlement)}`, has('buildSettlement'), toggle('settlement'), this.mode === 'settlement' ? 'on' : ''),
-      btn(`${t.names.city} ${costStr(c.city)}`, has('buildCity'), toggle('city'), this.mode === 'city' ? 'on' : ''),
-      btn(`Dev card ${costStr(c.dev)}`, has('buyDev'), () => this.dispatch({ type: 'buyDev', player: p })),
+      btn(`${t.names.road} ${costStr(c.road)}`, has('buildRoad'), toggle('road'), this.mode === 'road' ? 'on' : '', buildHelp(t, s.config, 'road')),
+      btn(`${t.names.settlement} ${costStr(c.settlement)}`, has('buildSettlement'), toggle('settlement'), this.mode === 'settlement' ? 'on' : '', buildHelp(t, s.config, 'settlement')),
+      btn(`${t.names.city} ${costStr(c.city)}`, has('buildCity'), toggle('city'), this.mode === 'city' ? 'on' : '', buildHelp(t, s.config, 'city')),
+      btn(`Dev card ${costStr(c.dev)}`, has('buyDev'), () => this.dispatch({ type: 'buyDev', player: p }), '', buildHelp(t, s.config, 'dev')),
       btn('🔁 Trade', true, () => {
         this.mode = 'trade';
         this.bank = { give: null, get: null };

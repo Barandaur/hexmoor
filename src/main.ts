@@ -9,10 +9,12 @@ import { THEMES, type Theme } from './themes/theme';
 import { barChart } from './ui/charts';
 import { clear, h } from './ui/dom';
 import { GameScreen } from './ui/game';
+import { installTooltips } from './ui/help';
 import { PostGameScreen } from './ui/postgame';
 import './ui/styles.css';
 
 registerSW({ immediate: true });
+installTooltips();
 
 const root = document.getElementById('app')!;
 const HUMAN = 0;

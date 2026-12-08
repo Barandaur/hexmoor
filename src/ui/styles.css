@@ -185,3 +185,7 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 .counter { border-top:1px solid #2a4a5c; margin-top:8px; padding-top:6px; }
 .answers { margin:6px 0; }
 .modal-box .tabs { margin:4px 0 8px; }
+
+.tip { position:fixed; z-index:50; display:none; max-width:260px; background:#0b1a24f2; color:var(--text); border:1px solid #35627a; border-radius:8px; padding:7px 10px; font-size:.82em; line-height:1.35; pointer-events:none; box-shadow:0 6px 16px #0008; }
+[data-tip] { cursor:help; }
+button[data-tip] { cursor:pointer; }
