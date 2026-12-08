@@ -43,3 +43,7 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 ## Naming
 
 The game ships with its own name, theme and wording. Don't add another game's name, art or rulebook text to a theme.
+
+## Music
+
+Default music is a playlist of recorded CC0 tracks from OpenGameArt; see `public/music/CREDITS.md` for titles, authors and sources. The menu's *Music* picker also offers single tracks, the generated soundtracks, and *Your music* (audio files you add, stored in the browser's IndexedDB on that device only). Music files are cached on first play rather than precached, to keep the install small.

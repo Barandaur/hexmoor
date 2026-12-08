@@ -2,6 +2,9 @@ import { registerSW } from 'virtual:pwa-register';
 import { HardBot } from './bots/hard';
 import type { Bot } from './bots/types';
 import { DICE_SOUNDS, MUSIC_STYLES, MusicEngine } from './audio/music';
+import { PlaylistPlayer } from './audio/player';
+import { RECORDED_TRACKS } from './audio/tracks';
+import { addOwnTrack, listOwnTracks, removeOwnTrack, type OwnTrack } from './store/ownMusic';
 import { RULE_PRESETS } from './engine/config';
 import { finalState, newRecord, type GameRecord } from './engine/record';
 import { clearHistory, loadHistory, loadInProgress, loadRecord, saveInProgress } from './store/history';
@@ -42,6 +45,7 @@ const settings: Settings = {
   diceSound: 'felt',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
+if (settings.musicStyle && !settings.musicStyle.includes(':')) settings.musicStyle = '';
 if (!(settings.diceSound in DICE_SOUNDS) || !localStorage.getItem('hexmoor.dicePicked')) settings.diceSound = 'felt';
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 const theme = (): Theme => THEMES.find((t) => t.id === settings.themeId) ?? THEMES[0];
@@ -59,6 +63,8 @@ function applyTheme(t: Theme) {
 // Audio: theme packs give a music loop URL or a procedural style; the engine also synthesizes SFX.
 // Browsers only allow audio after a user gesture, so the engine is created lazily on the first click.
 let engine: MusicEngine | null = null;
+const playlist = new PlaylistPlayer();
+let ownUrls: string[] = [];
 let music: HTMLAudioElement | null = null;
 let gestureSeen = false;
 function ensureEngine(): MusicEngine | null {
@@ -91,18 +97,19 @@ const audio = {
     audio.syncMusic();
   },
   syncMusic() {
-    const src = theme().music;
-    const procedural = src?.startsWith('procedural:');
-    if (!settings.music || !src) {
+    const choice = settings.musicStyle || theme().music || '';
+    if (!settings.music || !choice) {
       music?.pause();
       engine?.stop();
+      playlist.stop();
       return;
     }
-    if (procedural) {
+    if (choice.startsWith('procedural:')) {
       music?.pause();
+      playlist.stop();
       const e = ensureEngine();
       if (!e) return;
-      const style = settings.musicStyle || src.slice('procedural:'.length);
+      const style = choice.slice('procedural:'.length);
       if (e.style.id !== style) {
         e.stop();
         e.setStyle(style);
@@ -111,9 +118,25 @@ const audio = {
       return;
     }
     engine?.stop();
-    if (!music || music.src !== src) {
+    if (!gestureSeen) return;
+    if (choice.startsWith('recorded:')) {
+      const id = choice.slice('recorded:'.length);
+      const list = id === 'all' ? RECORDED_TRACKS : RECORDED_TRACKS.filter((t) => t.id === id);
+      playlist.play(list.map((t) => t.url), choice);
+      return;
+    }
+    if (choice === 'own:all') {
+      void listOwnTracks().then((tracks) => {
+        ownUrls.forEach((u) => URL.revokeObjectURL(u));
+        ownUrls = tracks.map((t) => URL.createObjectURL(t.blob));
+        playlist.play(ownUrls, `own:${tracks.map((t) => t.id).join(',')}`);
+      });
+      return;
+    }
+    playlist.stop();
+    if (!music || music.src !== choice) {
       music?.pause();
-      music = new Audio(src);
+      music = new Audio(choice);
       music.loop = true;
     }
     void music.play().catch(() => {});
@@ -217,10 +240,30 @@ function hashSeed(s: string): number {
   return x >>> 0;
 }
 
+let ownTracks: OwnTrack[] = [];
+let ownCount = 0;
 function home() {
   applyTheme(theme());
   audio.syncMusic();
+  void listOwnTracks()
+    .then((t) => {
+      const changed = t.length !== ownCount;
+      ownTracks = t;
+      ownCount = t.length;
+      if (changed) home();
+    })
+    .catch(() => {});
   show(() => {
+    const ownInput = h('input', { type: 'file', accept: 'audio/*', multiple: true, class: 'file' }) as HTMLInputElement;
+    ownInput.addEventListener('change', () => {
+      const files = [...(ownInput.files ?? [])];
+      void Promise.all(files.map((f) => addOwnTrack(f))).then(() => {
+        settings.musicStyle = 'own:all';
+        saveSettings();
+        audio.syncMusic();
+        home();
+      });
+    });
     const t = theme();
     const resume = loadInProgress();
     const seed = h('input', { placeholder: 'random', class: 'inp' }) as HTMLInputElement;
@@ -258,8 +301,25 @@ function home() {
           h(
             'label',
             {},
-            'Music style',
-            select(settings.musicStyle, [['', 'Theme default'], ...Object.values(MUSIC_STYLES).map((m): [string, string] => [m.id, m.label ?? m.id])], (v) => ((settings.musicStyle = v), saveSettings(), audio.syncMusic())),
+            'Music',
+            select(
+              settings.musicStyle,
+              [
+                ['', 'Theme default'],
+                ['recorded:all', '🎻 Recorded: all tracks (playlist)'],
+                ...RECORDED_TRACKS.map((t): [string, string] => [`recorded:${t.id}`, `🎻 ${t.title} (${t.author})`]),
+                ...Object.values(MUSIC_STYLES).map((m): [string, string] => [`procedural:${m.id}`, `🎹 Generated: ${m.label ?? m.id}`]),
+                ['own:all', `📁 Your music (${ownCount} file${ownCount === 1 ? '' : 's'})`],
+              ],
+              (v) => ((settings.musicStyle = v), saveSettings(), audio.syncMusic()),
+            ),
+          ),
+          h(
+            'label',
+            {},
+            'Add your own music (MP3/OGG, stays on this device)',
+            ownInput,
+            ...ownTracks.map((tr) => h('div', { class: 'row muted' }, `📁 ${tr.name}`, h('button', { class: 'link', type: 'button', onclick: () => void removeOwnTrack(tr.id).then(home) }, 'remove'))),
           ),
           h('label', { class: 'row' }, sfxBox, 'Sound effects'),
           h(

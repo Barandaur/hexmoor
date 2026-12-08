@@ -30,7 +30,7 @@ export interface Theme {
   };
   /** Optional per-terrain tile images (URL or data URI). */
   tileImages?: Partial<Record<TerrainKind, string>>;
-  /** Background music: a URL to a loop, or `procedural:<style>` for the built-in generated soundtrack. */
+  /** Background music: `recorded:<id|all>`, `procedural:<style>`, `own:all`, or a URL to a loop. */
   music?: string;
   sfx?: Partial<Record<'roll' | 'build' | 'steal' | 'win', string>>;
   fontFamily: string;
@@ -73,7 +73,7 @@ export const DEFAULT_THEME: Theme = {
     accent: '#e6a83a',
     players: ['#e45b5b', '#4f8fe6', '#f2f2f2', '#f0a03a', '#9b6be0', '#4cc39a'],
   },
-  music: 'procedural:hearth',
+  music: 'recorded:all',
   fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
 };
 
