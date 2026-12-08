@@ -13,17 +13,20 @@ const KEYS = Object.keys(DEFAULT_EVAL_PARAMS) as (keyof EvalParams)[];
 interface Game {
   seed: number;
   cand: number;
+  opp?: number[];
 }
 interface Job {
   games: Game[];
   cands: EvalParams[];
+  pool: EvalParams[];
 }
 
-function playOne(seed: number, params: EvalParams): boolean {
+function playOne(seed: number, params: EvalParams, opp: EvalParams[] | null): boolean {
   const seat = seed % NP;
   const tuned = new HardBot(evaluate, params);
   const hard = new HardBot();
-  const bots = Array.from({ length: NP }, (_, i) => (i === seat ? tuned : hard));
+  let k = 0;
+  const bots = Array.from({ length: NP }, (_, i) => (i === seat ? tuned : opp ? new HardBot(evaluate, opp[k++]) : hard));
   let s = createGame(seed, bots.map((_, i) => ({ name: `P${i}`, isBot: true })));
   for (let i = 0; i < 6000 && s.phase !== 'gameOver'; i++) {
     const p = actor(s);
@@ -34,11 +37,11 @@ function playOne(seed: number, params: EvalParams): boolean {
 
 if (!isMainThread) {
   const job = workerData as Job;
-  const res = job.games.map((g) => ({ ...g, win: playOne(g.seed, job.cands[g.cand]) }));
+  const res = job.games.map((g) => ({ ...g, win: playOne(g.seed, job.cands[g.cand], g.opp ? g.opp.map((i) => job.pool[i]) : null) }));
   parentPort!.postMessage(res);
 }
 
-async function pool(games: Game[], cands: EvalParams[], threads: number) {
+async function pool(games: Game[], cands: EvalParams[], threads: number, opponents: EvalParams[] = []) {
   const chunks: Game[][] = Array.from({ length: threads }, () => []);
   games.forEach((g, i) => chunks[i % threads].push(g));
   const parts = await Promise.all(
@@ -47,7 +50,7 @@ async function pool(games: Game[], cands: EvalParams[], threads: number) {
       .map(
         (c) =>
           new Promise<{ seed: number; cand: number; win: boolean }[]>((resolve, reject) => {
-            const w = new Worker(fileURLToPath(import.meta.url), { workerData: { games: c, cands } });
+            const w = new Worker(fileURLToPath(import.meta.url), { workerData: { games: c, cands, pool: opponents } });
             w.once('message', (m) => (w.terminate(), resolve(m)));
             w.on('error', reject);
           }),
@@ -100,6 +103,11 @@ async function main() {
     return;
   }
 
+  const league = args.league === '1';
+  const leaguePool: EvalParams[] = [DEFAULT_EVAL_PARAMS, toParams(theta)];
+  const leagueSize = +(args.leagueSize ?? 7);
+  const pickOpp = (r: Rng) => [0, 1, 2].map(() => (r.next() < 0.3 ? 0 : 1 + Math.floor(r.next() * (leaguePool.length - 1))));
+
   for (let it = +(args.startIter ?? 0); Date.now() < deadline; it++) {
     const eps = Array.from({ length: lambda }, () => KEYS.map(() => gauss(rng)));
     const cands: EvalParams[] = [];
@@ -109,8 +117,10 @@ async function main() {
     }
     const base = 20_000_000 + it * 10_000;
     const games: Game[] = [];
-    for (let c = 0; c < cands.length; c++) for (let g = 0; g < gamesPer; g++) games.push({ seed: base + g, cand: c });
-    const rates = await pool(games, cands, threads);
+    const opps = Array.from({ length: gamesPer }, () => pickOpp(rng));
+    for (let c = 0; c < cands.length; c++)
+      for (let g = 0; g < gamesPer; g++) games.push({ seed: base + g, cand: c, opp: league ? opps[g] : undefined });
+    const rates = await pool(games, cands, threads, leaguePool);
     const grad = new Array(KEYS.length).fill(0);
     eps.forEach((e, j) => {
       const d = rates[2 * j] - rates[2 * j + 1];
@@ -127,6 +137,21 @@ async function main() {
       const [rate] = await pool(evalSeeds.map((seed) => ({ seed, cand: 0 })), [params], threads);
       rec.evalRate = rate;
       rec.evalSe = Math.sqrt((rate * (1 - rate)) / evalGames);
+      if (league) {
+        const lr2 = new Rng(4242);
+        const snapOnly = () => [0, 1, 2].map(() => 1 + Math.floor(lr2.next() * (leaguePool.length - 1)));
+        const [vsLeague] = await pool(
+          evalSeeds.slice(0, 400).map((seed) => ({ seed, cand: 0, opp: snapOnly() })),
+          [params],
+          threads,
+          leaguePool,
+        );
+        rec.vsLeagueSnapshots = vsLeague;
+        rec.leagueSize = leaguePool.length - 1;
+        leaguePool.push(params);
+        if (leaguePool.length > leagueSize + 1) leaguePool.splice(1, 1);
+        writeFileSync(`${out}/snap-it${it}.json`, JSON.stringify(params));
+      }
       if (rate > best.rate) {
         best = { rate, it, params };
         writeFileSync(`${out}/best.json`, JSON.stringify(best, null, 1));
