@@ -1,0 +1,43 @@
+# Hexmoor
+
+An offline hex-island trading game (the base-game ruleset of the genre, 4 players: you + 3 hard bots)
+that runs in a phone or desktop browser and installs as a PWA. Every game is recorded, so you can
+replay it, read the full log, and get a chess-engine-style review of every decision you made.
+
+## Run
+
+```bash
+npm install
+npm run dev        # http://127.0.0.1:5173 (bound to localhost only)
+npm test           # rules, bots, analysis
+npm run build      # typecheck + production build into dist/ (with service worker)
+npm run preview    # serve dist/ on 127.0.0.1:4173
+```
+
+To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is exposed by default.
+
+## What's in it
+
+| Area | Where | Notes |
+|---|---|---|
+| Rules engine | `src/engine/` | Pure TypeScript, deterministic (seeded RNG in state). `applyAction(state, action)` → new state + events. Full base rules: snake setup, production with bank shortages, 7 → discard/robber/steal, roads/settlements/cities, ports 3:1/2:1, bank and player trades, 25 dev cards, longest road, largest army, 10 VP. |
+| Records & replay | `src/engine/record.ts` | A game = seed + rules + players + action list. Replaying is exact, which drives the replay viewer, the log, the move review and (later) multiplayer sync. |
+| Rules config | `src/engine/config.ts` | Board radius, tile mix, number tokens, yield per tile, costs, deck, ports, VP target, discard limit, player count. `BIG_ISLAND_RULES` is an example variant. `validateRules` checks a config. |
+| Themes | `src/themes/theme.ts` | Names, icons, colours, optional tile images, music loop and SFX. Swap or add a theme without touching rules. |
+| Bots | `src/bots/` | `Bot` interface (`chooseAction`). `HardBot`: evaluation-driven search with trade lookahead, expected-value steals and dev draws, 1:1 trade offers. Add personalities / RL bots by implementing `Bot`. |
+| Evaluation | `src/bots/eval.ts` | One position evaluator, in VP-equivalent points, shared by the bot and the review so "best move" means the same in both. |
+| Luck stats | `src/analysis/luck.ts` | Dice histogram vs expected and a fairness verdict; per player cards from rolls vs expected from their placements, early-roll weighted luck, luck percentile, robber blocks, steals, discards, per-number hits. |
+| Building ROI | `src/analysis/roi.ts` | Per settlement/city: cost, cards produced vs expected, payback in rolls (cities count only the upgrade's extra). |
+| Move review | `src/analysis/review.ts` | Every decision graded Best / Excellent / Good / Inaccuracy / Mistake / Blunder by eval loss vs the best legal move; accuracy %; losses by category. |
+| History | `src/store/history.ts` | Per-game summaries in localStorage (forever) + last 50 full records; coaching insights combine this game with your history. |
+| UI | `src/ui/` | SVG board, play screen, post-game report (Summary, Luck & fun, Move review, Building ROI, Replay, Log), history page. Games can be exported/imported as JSON. |
+
+## Tooling
+
+- `BENCH=1 npx vitest run tests/bench.test.ts --silent=false`: 20 hard-bot games, win spread and speed.
+- `OUT=/tmp/sample.json npx vitest run tests/sample.test.ts`: writes a finished sample game for import.
+- `node scripts/screens.mjs <dir>` with `npm run preview` running: Playwright screenshot smoke test (desktop + phone).
+
+## Naming
+
+The game ships with its own name, theme and wording. Don't add another game's name, art or rulebook text to a theme.

@@ -7,7 +7,16 @@ import { type Action, type GameState, type PlayerId, type Resource, RESOURCES, b
  * Shared by the hard bot and the post-game move review so "best move" means the same thing in both.
  */
 export const VP_POINTS = 100;
-const CARD_PER_ROLL_POINTS = 140;
+/**
+ * Value of one expected card per roll. It scales with how long the game should still last
+ * (about 7 rolls per VP the leader still needs), so early production is worth more than late production.
+ */
+export function cardPerRollPoints(s: GameState): number {
+  let leader = 0;
+  for (const p of s.players) leader = Math.max(leader, publicVP(s, p.id));
+  const remainingRolls = 7 * Math.max(1, s.config.vpToWin - leader);
+  return Math.min(600, Math.max(120, 10 * remainingRolls));
+}
 const CARD_POINTS = 7;
 
 function scarcity(s: GameState): Record<Resource, number> {
@@ -69,7 +78,7 @@ export function spotValue(s: GameState, v: number, p: PlayerId): number {
   for (const hid of s.board.vertices[v].hexes) {
     const h = s.board.hexes[hid];
     if (h.terrain === 'desert' || !h.token) continue;
-    val += (PIPS[h.token] / 36) * w[h.terrain] * CARD_PER_ROLL_POINTS;
+    val += (PIPS[h.token] / 36) * w[h.terrain] * cardPerRollPoints(s);
     seen.add(h.terrain);
   }
   val += seen.size * 4;
@@ -80,10 +89,11 @@ export function spotValue(s: GameState, v: number, p: PlayerId): number {
 function productionScore(s: GameState, p: PlayerId): number {
   const y = expectedYield(s, p);
   const w = resourceWeights(s, p);
+  const k = cardPerRollPoints(s);
   let score = 0;
   let kinds = 0;
   for (const r of RESOURCES) {
-    score += y[r] * w[r] * CARD_PER_ROLL_POINTS;
+    score += y[r] * w[r] * k;
     if (y[r] > 0) kinds++;
   }
   return score + kinds * 9;

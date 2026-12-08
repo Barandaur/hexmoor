@@ -159,3 +159,23 @@ describe('analysis', async () => {
     expect(sum.accuracy).toBeGreaterThan(80);
   }, 120_000);
 });
+
+describe('review catches bad play', async () => {
+  const { reviewGame, summarize } = await import('../src/analysis/review');
+  const { Rng } = await import('../src/engine/rng');
+  const rng = new Rng(99);
+  const randomBot = {
+    id: 'random',
+    label: 'Random',
+    chooseAction: (s: GameState) => {
+      const acts = legalActions(s);
+      return acts[rng.int(acts.length)];
+    },
+  };
+  it('a random player gets low accuracy and blunders', () => {
+    const { record } = simulate(8, [randomBot, new HardBot(), new HardBot(), new HardBot()], STANDARD_RULES, 3000);
+    const sum = summarize(reviewGame(replay(record), 0), 0);
+    expect(sum.accuracy).toBeLessThan(70);
+    expect(sum.counts.blunder + sum.counts.mistake).toBeGreaterThan(5);
+  }, 120_000);
+});

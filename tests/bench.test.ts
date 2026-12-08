@@ -1,8 +1,9 @@
+// Bot tuning benchmark: BENCH=1 npx vitest run tests/bench.test.ts --silent=false
 import { it } from 'vitest';
 import { HardBot } from '../src/bots/hard';
 import { simulate } from '../src/engine/simulate';
 import { publicVP } from '../src/engine/game';
-it('bench', () => {
+it.skipIf(!process.env.BENCH)('bench: 20 hard-bot games', () => {
   const bots = [0, 1, 2, 3].map(() => new HardBot());
   const wins = [0, 0, 0, 0];
   let turns = 0;

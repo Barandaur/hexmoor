@@ -145,7 +145,7 @@ export function summarize(reviews: MoveReview[], player: PlayerId): ReviewSummar
     counts[r.grade]++;
     if (r.grade === 'forced' || r.grade === 'ungraded') continue;
     graded++;
-    accSum += 100 * Math.exp(-1.2 * r.loss);
+    accSum += 100 * Math.exp(-2 * r.loss);
     totalLoss += r.loss;
     if (r.category) {
       const c = (byCategory[r.category] ??= { count: 0, loss: 0 });
