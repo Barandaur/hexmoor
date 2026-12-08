@@ -1,0 +1,22 @@
+// Toggles the info overlay during a watched game and screenshots it. Needs a server on 127.0.0.1:5174.
+import { chromium } from 'playwright';
+const out = process.argv[2] ?? '/tmp';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto('http://127.0.0.1:5174/');
+await page.evaluate(() => { localStorage.clear(); localStorage.setItem('hexmoor.settings.v1', JSON.stringify({ botDelay: 150, music: false })); });
+await page.goto('http://127.0.0.1:5174/');
+await page.click('text=Watch bots play');
+await page.waitForTimeout(9000);
+await page.click('text=⏸ Pause');
+await page.click('text=📊 Info');
+await page.waitForTimeout(300);
+const heat = await page.locator('g.heat').count();
+await page.hover('g.heat >> nth=0');
+const tip = await page.locator('.tip').textContent();
+await page.screenshot({ path: `${out}/info.png` });
+const rows = await page.locator('.roll-row').count();
+console.log({ heat, rows, tip, errors });
+await browser.close();

@@ -11,6 +11,7 @@ import { formatEvents } from './format';
 import { buildHelp, devCardHelp, resourceHelp } from './help';
 import { Fx } from './fx';
 import { Sea } from './sea';
+import { cornerHeat, insightPanel, rollRecord, type RollRecord } from './insight';
 
 type Mode = null | 'road' | 'settlement' | 'city' | 'trade';
 
@@ -46,6 +47,9 @@ export class GameScreen {
   private bank: { give: Resource | null; get: Resource | null } = { give: null, get: null };
   private discardSel = emptyBag();
   private logOpen = false;
+  private showInfo = false;
+  private auto: { roll: boolean; end: boolean } = { roll: false, end: false, ...(JSON.parse(localStorage.getItem('hexmoor.auto.v1') ?? '{}') as object) };
+  private rolls: RollRecord[] = [];
   private paused = false;
   private delay: number;
   private lastWasRoll = false;
@@ -65,7 +69,11 @@ export class GameScreen {
       this.toast = `This save came from an older version: restored the first ${steps.length} moves and dropped the last ${dropped}.`;
     }
     this.state = steps.length ? steps[steps.length - 1].after : replayInitial(o.record);
-    for (const st of steps) this.log.push(...formatEvents(st.after, st.events, o.theme));
+    for (const st of steps) {
+      this.log.push(...formatEvents(st.after, st.events, o.theme));
+      const rr = rollRecord(st.events);
+      if (rr) this.rolls.push(rr);
+    }
     this.delay = o.botDelay;
     this.sea = new Sea(o.theme);
     const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.fx.svg, this.dice.el);
@@ -107,6 +115,8 @@ export class GameScreen {
       this.state = r.state;
       this.o.record.actions.push(a);
       this.log.push(...formatEvents(r.state, r.events, this.o.theme));
+      const rr = rollRecord(r.events);
+      if (rr) this.rolls.push(rr);
       this.lastWasRoll = false;
       for (const ev of r.events) {
         if (ev.type === 'rolled') {
@@ -139,6 +149,7 @@ export class GameScreen {
     }
     const p = actor(this.state);
     const bot = this.o.bots[p];
+    if (!bot && p === this.o.human && !this.spectating) return this.scheduleAuto();
     if (!bot || this.paused) return;
     const wait = this.delay + (this.lastWasRoll ? this.rollAnimMs() : 0);
     this.timer = window.setTimeout(() => {
@@ -179,6 +190,30 @@ export class GameScreen {
     }, afterMs);
   }
 
+  /** Auto-roll waits if a development card could be played first; auto-end only fires when nothing is affordable. */
+  private scheduleAuto() {
+    const s = this.state;
+    const legal = legalActions(s);
+    const p = this.o.human;
+    const playable = legal.some((a) => a.type.startsWith('play'));
+    if (s.phase === 'roll' && this.auto.roll && !playable) {
+      this.timer = window.setTimeout(() => !this.destroyed && this.state.phase === 'roll' && actor(this.state) === p && this.dispatch({ type: 'roll', player: p }), 500);
+      return;
+    }
+    const useful = new Set(['buildRoad', 'buildSettlement', 'buildCity', 'buyDev', 'bankTrade']);
+    if (s.phase === 'main' && this.auto.end && this.mode === null && !playable && !legal.some((a) => useful.has(a.type))) {
+      this.timer = window.setTimeout(() => !this.destroyed && this.state.phase === 'main' && this.mode === null && actor(this.state) === p && this.dispatch({ type: 'endTurn', player: p }), 1200);
+    }
+  }
+
+  private toggleAuto(k: 'roll' | 'end') {
+    this.auto[k] = !this.auto[k];
+    localStorage.setItem('hexmoor.auto.v1', JSON.stringify(this.auto));
+    if (this.timer) clearTimeout(this.timer);
+    this.render();
+    this.schedule();
+  }
+
   private stepOnce() {
     const p = actor(this.state);
     const bot = this.o.bots[p];
@@ -201,6 +236,7 @@ export class GameScreen {
     const t = this.o.theme;
     const legal = !this.spectating && actor(s) === this.o.human ? legalActions(s) : [];
     const targets = this.targets(legal);
+    if (this.showInfo && !targets.vertices) targets.heat = cornerHeat(s, t);
     this.playersEl.replaceChildren(...s.players.map((p) => this.playerCard(p.id)));
     const board = renderBoard(s, t, targets, { liveSea: true });
     this.boardHost.replaceChildren(board);
@@ -210,6 +246,7 @@ export class GameScreen {
         h('div', { class: 'status' }, this.statusText()),
         this.toast ? h('div', { class: 'toast' }, this.toast) : null,
         this.spectating ? this.spectatorControls() : null,
+        this.showInfo ? insightPanel(s, t, this.rolls) : null,
         this.handView(),
         this.spectating ? null : this.controls(legal),
         h(
@@ -223,6 +260,15 @@ export class GameScreen {
           { class: 'row-links' },
           h('button', { class: 'link quit', onclick: () => (this.spectating || confirm('Leave this game? It is saved and you can resume it.')) && this.o.onQuit() }, 'Menu'),
           h('button', { class: 'link', onclick: () => (this.o.audio.toggleMusic(), this.render()) }, this.o.audio.musicOn ? '🔊 Music on' : '🔇 Music off'),
+          h('button', { class: `link${this.showInfo ? ' on' : ''}`, onclick: () => ((this.showInfo = !this.showInfo), this.render()) }, this.showInfo ? '📊 Hide info' : '📊 Info'),
+        ),
+        this.spectating
+          ? null
+          : h(
+              'div',
+              { class: 'row-links' },
+              h('button', { class: `toggle${this.auto.roll ? ' on' : ''}`, 'data-tip': 'Roll for you at the start of your turn. Waits if you could play a development card first.', onclick: () => this.toggleAuto('roll') }, `🎲 Auto-roll ${this.auto.roll ? 'on' : 'off'}`),
+              h('button', { class: `toggle${this.auto.end ? ' on' : ''}`, 'data-tip': 'Ends your turn for you when you can neither build, buy, bank-trade nor play a card.', onclick: () => this.toggleAuto('end') }, `⏭ Auto-end ${this.auto.end ? 'on' : 'off'}`),
         ),
       ].filter((x): x is HTMLDivElement => !!x),
     );

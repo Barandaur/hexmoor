@@ -5,6 +5,7 @@ import { s } from './dom';
 import { tileArt } from './tileArt';
 
 const SCALE = 52;
+const HEAT = ['#fff3d6', '#ffd98a', '#f5b342', '#d98a12', '#a35e00'];
 
 export interface BoardTargets {
   vertices?: Set<number>;
@@ -15,6 +16,8 @@ export interface BoardTargets {
   onHex?: (h: number) => void;
   /** Review overlays: what was played vs what the engine preferred. */
   markPlayed?: { vertex?: number; edge?: number; hex?: number };
+  /** Info overlay: pips (out of 36) a new building would collect on each open corner, with a tooltip. */
+  heat?: Map<number, { pips: number; tip: string }>;
   markBest?: { vertex?: number; edge?: number; hex?: number };
 }
 
@@ -151,6 +154,21 @@ export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}
         s('polygon', { points: pts, fill: 'url(#sheen)', 'pointer-events': 'none' }),
       ),
     );
+  }
+  if (t.heat) {
+    const max = Math.max(1, ...[...t.heat.values()].map((x) => x.pips));
+    for (const [vid, info] of t.heat) {
+      const v = b.vertices[vid];
+      const step = Math.min(HEAT.length - 1, Math.floor((info.pips / max) * HEAT.length));
+      svg.append(
+        s(
+          'g',
+          { class: 'heat', 'data-tip': info.tip },
+          s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 10, fill: HEAT[step], stroke: '#2a1d10', 'stroke-width': 1.2 }),
+          s('text', { x: v.x * SCALE, y: v.y * SCALE + 3.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 800, fill: step >= 3 ? '#fff' : '#2a1d10' }, String(info.pips)),
+        ),
+      );
+    }
   }
   for (const v of b.vertices) {
     if (t.markBest?.vertex === v.id) svg.append(s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 15, fill: 'none', stroke: '#3ddc84', 'stroke-width': 4 }));
