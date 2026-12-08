@@ -1,4 +1,4 @@
-// Screenshot smoke test against `vite preview` on 127.0.0.1:4173.
+// Screenshot smoke test against `vite preview` on 127.0.0.1:5174.
 import { chromium } from 'playwright';
 const out = process.argv[2] ?? '/tmp/hexshots';
 const browser = await chromium.launch();
@@ -7,7 +7,7 @@ for (const [label, vp] of [['desktop', { width: 1280, height: 800 }], ['phone', 
   const page = await browser.newPage({ viewport: vp });
   page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`${label} console: ${m.text()}`));
-  await page.goto('http://127.0.0.1:4173/');
+  await page.goto('http://127.0.0.1:5174/');
   await page.screenshot({ path: `${out}/${label}-home.png` });
   await page.click('text=New game');
   await page.waitForTimeout(300);
@@ -20,7 +20,7 @@ for (const [label, vp] of [['desktop', { width: 1280, height: 800 }], ['phone', 
     await page.waitForTimeout(2500);
   }
   await page.screenshot({ path: `${out}/${label}-game.png` });
-  await page.goto('http://127.0.0.1:4173/');
+  await page.goto('http://127.0.0.1:5174/');
   await page.setInputFiles('input[type=file]', `${out}/sample.json`);
   await page.waitForSelector('.hero', { timeout: 60000 });
   await page.waitForFunction(() => !document.body.innerText.includes('Analysing'), null, { timeout: 120000 });

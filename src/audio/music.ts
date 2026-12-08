@@ -400,10 +400,50 @@ export class MusicEngine {
 
   // ------------------------------------------------------------------ SFX
 
+  /** One die hitting a wooden table: a bright click, two short wood resonances and a soft thud. */
+  private diceImpact(t: number, amp: number, pitch: number) {
+    this.noiseBurst(t, 0.5 * amp, 0.012, 'highpass', 3500, this.sfxBus);
+    for (const [ratio, a, dur] of [[1, 0.55, 0.05], [1.73, 0.3, 0.035], [0.22, 0.6, 0.07]] as const) {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(pitch * ratio, t);
+      o.frequency.exponentialRampToValueAtTime(pitch * ratio * 0.92, t + dur);
+      o.connect(g).connect(this.sfxBus);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * amp, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.start(t);
+      o.stop(t + dur + 0.01);
+    }
+  }
+
+  /** Shake in the hand, then two dice landing, bouncing with shrinking gaps, and rolling to a stop. */
+  private diceRoll(t: number) {
+    for (let i = 0; i < 7; i++) {
+      const ti = t + i * 0.034 + Math.random() * 0.01;
+      this.noiseBurst(ti, 0.12, 0.018, 'bandpass', 2200 + Math.random() * 1200, this.sfxBus);
+    }
+    const land = t + 0.42;
+    for (let d = 0; d < 2; d++) {
+      const pitch = 820 + Math.random() * 260 + d * 140;
+      let ti = land + d * (0.03 + Math.random() * 0.03);
+      let gap = 0.13 + Math.random() * 0.03;
+      let amp = 1;
+      for (let b = 0; b < 6; b++) {
+        this.diceImpact(ti, amp, pitch * (1 + (Math.random() - 0.5) * 0.06));
+        ti += gap;
+        gap *= 0.62;
+        amp *= 0.55;
+      }
+      this.noiseBurst(ti, 0.05, 0.18, 'bandpass', 1400, this.sfxBus, 600);
+    }
+  }
+
   sfx(kind: 'roll' | 'build' | 'steal' | 'win') {
     const t = this.ctx.currentTime + 0.01;
     if (kind === 'roll') {
-      for (let i = 0; i < 6; i++) this.noiseBurst(t + i * 0.055 + Math.random() * 0.02, 0.35, 0.04, 'bandpass', 2500 + Math.random() * 1500, this.sfxBus);
+      this.diceRoll(t);
     } else if (kind === 'build') {
       const o = this.ctx.createOscillator();
       const g = this.ctx.createGain();

@@ -17,7 +17,7 @@ export interface BoardTargets {
   markBest?: { vertex?: number; edge?: number; hex?: number };
 }
 
-export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}): SVGSVGElement {
+export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}, opts: { liveSea?: boolean } = {}): SVGSVGElement {
   const b = state.board;
   const xs = b.vertices.map((v) => v.x);
   const ys = b.vertices.map((v) => v.y);
@@ -32,7 +32,20 @@ export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}
     role: 'img',
     'aria-label': 'Game board',
   });
-  svg.append(s('rect', { x: minX * SCALE, y: minY * SCALE, width: w * SCALE, height: hgt * SCALE, fill: theme.colors.sea, rx: 18 }));
+  if (!opts.liveSea)
+    svg.append(s('rect', { x: minX * SCALE, y: minY * SCALE, width: w * SCALE, height: hgt * SCALE, fill: theme.colors.sea, rx: 18 }));
+  else {
+    // Foam phase follows wall-clock time so re-rendering the board doesn't restart the animation.
+    const delay = `-${((performance.now() % 4000) / 1000).toFixed(2)}s`;
+    for (const e of b.edges) {
+      if (e.hexes.length !== 1) continue;
+      const va = b.vertices[e.a];
+      const vb = b.vertices[e.b];
+      svg.append(
+        s('line', { x1: va.x * SCALE, y1: va.y * SCALE, x2: vb.x * SCALE, y2: vb.y * SCALE, class: 'foam', style: `animation-delay:${delay}`, 'stroke-linecap': 'round' }),
+      );
+    }
+  }
 
   // Ports.
   for (const p of b.ports) {

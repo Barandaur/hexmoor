@@ -1,0 +1,32 @@
+// Watches a bots-only game through the UI, screenshots the dice mid-roll and the sea, and checks the report.
+// Needs `npx vite preview --port 5174` (or any server on 5174).
+import { chromium } from 'playwright';
+const out = process.argv[2] ?? '/tmp';
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto('http://127.0.0.1:5174/');
+await page.evaluate(() => { localStorage.clear(); localStorage.setItem('hexmoor.settings.v1', JSON.stringify({ botDelay: 400 })); });
+await page.goto('http://127.0.0.1:5174/');
+await page.click('text=Watch bots play');
+await page.waitForSelector('.dice-overlay.rolling', { timeout: 60000 });
+await page.waitForTimeout(250);
+await page.screenshot({ path: `${out}/watch-rolling.png` });
+await page.mouse.click(120, 150);
+await page.waitForTimeout(400);
+await page.screenshot({ path: `${out}/watch-ripple.png` });
+await page.waitForSelector('.dice-overlay.settled', { timeout: 5000 });
+const total = await page.locator('.dice-total').textContent();
+await page.click('text=⏸ Pause');
+await page.click('text=Step');
+await page.click('text=⏩ To the end');
+await page.waitForSelector('.post', { timeout: 120000 });
+await page.waitForFunction(() => !document.body.innerText.includes('Analysing'), null, { timeout: 120000 });
+const pick = await page.locator('.post-head select option').count();
+await page.selectOption('.post-head select', '1');
+await page.waitForFunction(() => !document.body.innerText.includes('Analysing'), null, { timeout: 120000 });
+await page.screenshot({ path: `${out}/watch-report.png` });
+const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('hexmoor.history.v1') ?? '[]').length);
+console.log({ diceTotal: total, perspectiveOptions: pick, historyEntries: hist, errors });
+await browser.close();

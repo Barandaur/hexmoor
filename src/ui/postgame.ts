@@ -32,6 +32,8 @@ export interface PostGameOptions {
   /** Save a summary to history (true for a game just finished, false when re-opening an old one). */
   save: boolean;
   onHome: () => void;
+  /** Set for bots-only games: lets you pick whose decisions to review. */
+  onPerspective?: (player: number) => void;
 }
 
 export class PostGameScreen {
@@ -118,11 +120,22 @@ export class PostGameScreen {
       h(
         'div',
         { class: 'post' },
-        h('div', { class: 'post-head' }, h('button', { class: 'link', onclick: () => this.o.onHome() }, '← Menu'), h('h2', {}, 'Game report')),
+        h('div', { class: 'post-head' }, h('button', { class: 'link', onclick: () => this.o.onHome() }, '← Menu'), h('h2', {}, 'Game report'), this.perspectivePicker()),
         h('nav', { class: 'tabs' }, ...tabs.map(([id, label]) => h('button', { class: `tab${this.tab === id ? ' on' : ''}`, onclick: () => ((this.tab = id), this.render()) }, label))),
         h('div', { class: 'tab-body' }, this.body()),
       ),
     );
+  }
+
+  private perspectivePicker() {
+    if (!this.o.onPerspective) return null;
+    const sel = h(
+      'select',
+      { class: 'inp' },
+      ...this.o.record.players.map((p, i) => h('option', { value: i, selected: i === this.o.human }, `Review: ${p.name}`)),
+    ) as HTMLSelectElement;
+    sel.addEventListener('change', () => this.o.onPerspective!(+sel.value));
+    return sel;
   }
 
   private body(): HTMLElement {

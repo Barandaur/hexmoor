@@ -6,7 +6,9 @@ import type { Theme } from '../themes/theme';
 import { saveInProgress } from '../store/history';
 import { renderBoard, type BoardTargets } from './board';
 import { clear, h } from './dom';
+import { DiceOverlay } from './dice';
 import { formatEvents } from './format';
+import { Sea } from './sea';
 
 type Mode = null | 'road' | 'settlement' | 'city' | 'bank' | 'offer';
 
@@ -14,8 +16,10 @@ export interface GameScreenOptions {
   record: GameRecord;
   theme: Theme;
   bots: Record<number, Bot>;
+  /** -1 when spectating a bots-only game. */
   human: number;
   botDelay: number;
+  spectator?: boolean;
   onFinish: (rec: GameRecord) => void;
   onQuit: () => void;
   audio: {
@@ -37,12 +41,33 @@ export class GameScreen {
   private bank: { give: Resource | null; get: Resource | null } = { give: null, get: null };
   private discardSel = emptyBag();
   private logOpen = false;
+  private paused = false;
+  private delay: number;
+  private lastWasRoll = false;
+  private sea: Sea;
+  private dice = new DiceOverlay();
+  private playersEl = h('div', { class: 'players' });
+  private boardHost = h('div', { class: 'board-host' });
+  private panelEl = h('div', { class: 'panel' });
+  private modalHost = h('div', {});
 
   constructor(private root: HTMLElement, private o: GameScreenOptions) {
     // Rebuild from the record so a resumed game is identical to the original.
     const steps = replay(o.record);
     this.state = steps.length ? steps[steps.length - 1].after : replayInitial(o.record);
     for (const st of steps) this.log.push(...formatEvents(st.after, st.events, o.theme));
+    this.delay = o.botDelay;
+    this.sea = new Sea(o.theme);
+    const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.dice.el);
+    boardWrap.addEventListener('pointerdown', (e) => {
+      const el = e.target as Element;
+      if (!el.closest('.target')) this.sea.ripple(e);
+    });
+    boardWrap.addEventListener('pointermove', (e) => this.sea.hover(e));
+    boardWrap.addEventListener('pointerleave', () => this.sea.hover(null));
+    clear(root);
+    root.append(h('div', { class: 'game' }, this.playersEl, boardWrap, this.panelEl), this.modalHost);
+    this.dice.rest(this.state.lastRoll);
     this.render();
     this.schedule();
   }
@@ -50,10 +75,20 @@ export class GameScreen {
   destroy() {
     this.destroyed = true;
     if (this.timer) clearTimeout(this.timer);
+    this.sea.destroy();
   }
 
+  private get spectating() {
+    return !!this.o.spectator;
+  }
+
+  /** The hand shown in the panel: yours, or the acting bot's when spectating. */
   private get me() {
-    return this.state.players[this.o.human];
+    return this.state.players[this.spectating ? actor(this.state) : this.o.human];
+  }
+
+  private rollAnimMs() {
+    return this.delay < 120 ? 0 : Math.min(900, 350 + this.delay);
   }
 
   private dispatch(a: Action) {
@@ -62,14 +97,20 @@ export class GameScreen {
       this.state = r.state;
       this.o.record.actions.push(a);
       this.log.push(...formatEvents(r.state, r.events, this.o.theme));
+      this.lastWasRoll = false;
       for (const ev of r.events) {
-        if (ev.type === 'rolled') this.o.audio.sfx('roll');
+        if (ev.type === 'rolled') {
+          this.lastWasRoll = true;
+          const ms = this.rollAnimMs();
+          this.dice.show(ev.dice, ms);
+          if (ms > 0 || !this.spectating) this.o.audio.sfx('roll');
+        }
         if (ev.type === 'built') this.o.audio.sfx('build');
         if (ev.type === 'stole') this.o.audio.sfx('steal');
         if (ev.type === 'won') this.o.audio.sfx('win');
       }
       this.toast = '';
-      saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record);
+      if (!this.spectating) saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record);
     } catch (e) {
       if (e instanceof IllegalAction) this.toast = e.message;
       else throw e;
@@ -87,11 +128,18 @@ export class GameScreen {
     }
     const p = actor(this.state);
     const bot = this.o.bots[p];
-    if (!bot) return;
+    if (!bot || this.paused) return;
+    const wait = this.delay + (this.lastWasRoll ? this.rollAnimMs() : 0);
     this.timer = window.setTimeout(() => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.paused) return;
       this.dispatch(bot.chooseAction(this.state, p));
-    }, this.o.botDelay);
+    }, wait);
+  }
+
+  private stepOnce() {
+    const p = actor(this.state);
+    const bot = this.o.bots[p];
+    if (bot && this.state.phase !== 'gameOver') this.dispatch(bot.chooseAction(this.state, p));
   }
 
   // ------------------------------------------------------------- rendering
@@ -108,41 +156,54 @@ export class GameScreen {
     const s = this.state;
     this.o.audio.setIntensity(this.intensity());
     const t = this.o.theme;
-    clear(this.root);
-    const legal = actor(s) === this.o.human ? legalActions(s) : [];
+    const legal = !this.spectating && actor(s) === this.o.human ? legalActions(s) : [];
     const targets = this.targets(legal);
-    const board = renderBoard(s, t, targets);
-
-    this.root.append(
-      h(
-        'div',
-        { class: 'game' },
-        h('div', { class: 'players' }, ...s.players.map((p) => this.playerCard(p.id))),
-        h('div', { class: 'board-wrap' }, board, s.lastRoll ? h('div', { class: 'dice' }, `🎲 ${s.lastRoll[0]} + ${s.lastRoll[1]} = ${s.lastRoll[0] + s.lastRoll[1]}`) : null),
+    this.playersEl.replaceChildren(...s.players.map((p) => this.playerCard(p.id)));
+    this.boardHost.replaceChildren(renderBoard(s, t, targets, { liveSea: true }));
+    this.panelEl.replaceChildren(
+      ...[
+        h('div', { class: 'status' }, this.statusText()),
+        this.toast ? h('div', { class: 'toast' }, this.toast) : null,
+        this.spectating ? this.spectatorControls() : null,
+        this.handView(),
+        this.spectating ? null : this.controls(legal),
         h(
           'div',
-          { class: 'panel' },
-          h('div', { class: 'status' }, this.statusText()),
-          this.toast ? h('div', { class: 'toast' }, this.toast) : null,
-          this.handView(),
-          this.controls(legal),
-          h(
-            'div',
-            { class: 'log-wrap' },
-            h('button', { class: 'link', onclick: () => ((this.logOpen = !this.logOpen), this.render()) }, this.logOpen ? 'Hide log' : 'Show log'),
-            this.logOpen ? h('div', { class: 'log' }, ...this.log.slice(-80).reverse().map((l) => h('div', {}, l))) : h('div', { class: 'log-last' }, ...this.log.slice(-3).map((l) => h('div', {}, l))),
-          ),
-          h(
-            'div',
-            { class: 'row-links' },
-            h('button', { class: 'link quit', onclick: () => confirm('Leave this game? It is saved and you can resume it.') && this.o.onQuit() }, 'Menu'),
-            h('button', { class: 'link', onclick: () => (this.o.audio.toggleMusic(), this.render()) }, this.o.audio.musicOn ? '🔊 Music on' : '🔇 Music off'),
-          ),
+          { class: 'log-wrap' },
+          h('button', { class: 'link', onclick: () => ((this.logOpen = !this.logOpen), this.render()) }, this.logOpen ? 'Hide log' : 'Show log'),
+          this.logOpen ? h('div', { class: 'log' }, ...this.log.slice(-80).reverse().map((l) => h('div', {}, l))) : h('div', { class: 'log-last' }, ...this.log.slice(-3).map((l) => h('div', {}, l))),
         ),
+        h(
+          'div',
+          { class: 'row-links' },
+          h('button', { class: 'link quit', onclick: () => (this.spectating || confirm('Leave this game? It is saved and you can resume it.')) && this.o.onQuit() }, 'Menu'),
+          h('button', { class: 'link', onclick: () => (this.o.audio.toggleMusic(), this.render()) }, this.o.audio.musicOn ? '🔊 Music on' : '🔇 Music off'),
+        ),
+      ].filter((x): x is HTMLDivElement => !!x),
+    );
+    const modal = this.spectating ? null : this.modal(legal);
+    this.modalHost.replaceChildren(...(modal ? [modal] : []));
+  }
+
+  private spectatorControls() {
+    const speed = h('input', { type: 'range', min: 0, max: 1500, step: 50, value: this.delay, class: 'slider' }) as HTMLInputElement;
+    speed.addEventListener('input', () => (this.delay = +speed.value));
+    const t = this.o.theme;
+    return h(
+      'div',
+      { class: 'spectate' },
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => { this.paused = !this.paused; if (this.timer) clearTimeout(this.timer); this.render(); this.schedule(); } }, this.paused ? '▶ Play' : '⏸ Pause'),
+        h('button', { class: 'btn', disabled: !this.paused, onclick: () => this.stepOnce() }, 'Step'),
+        h('button', { class: 'btn', onclick: () => { this.delay = 0; this.paused = false; if (this.timer) clearTimeout(this.timer); this.render(); this.schedule(); } }, '⏩ To the end'),
+      ),
+      h('label', { class: 'row muted' }, 'Speed', speed),
+      ...this.state.players.map((p) =>
+        h('div', { class: 'mini-hand' }, h('b', { style: `color:${t.colors.players[p.id]}` }, p.name), ' ', RESOURCES.map((r) => `${t.icons[r]}${p.hand[r]}`).join(' '), p.devCards.length ? ` · ${p.devCards.map((d) => t.names.dev[d.card]).join(', ')}` : ''),
       ),
     );
-    const modal = this.modal(legal);
-    if (modal) this.root.append(modal);
   }
 
   private playerCard(id: number) {
@@ -176,6 +237,7 @@ export class GameScreen {
     const a = actor(s);
     const who = s.players[a].name;
     if (s.phase === 'gameOver') return `🏆 ${s.players[s.winner!].name} wins!`;
+    if (this.spectating) return this.paused ? `Paused · ${who} to act (${s.phase})` : `Watching · ${who} to act`;
     if (a !== this.o.human) return `${who} is thinking…`;
     switch (s.phase) {
       case 'setupSettlement':

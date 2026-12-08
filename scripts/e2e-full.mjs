@@ -6,9 +6,9 @@ const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('dialog', (d) => d.accept());
-await page.goto('http://127.0.0.1:4173/');
+await page.goto('http://127.0.0.1:5174/');
 await page.evaluate(() => { localStorage.clear(); localStorage.setItem('hexmoor.settings.v1', JSON.stringify({ botDelay: 0 })); });
-await page.goto('http://127.0.0.1:4173/');
+await page.goto('http://127.0.0.1:5174/');
 await page.click('text=New game');
 let moves = 0;
 for (let i = 0; i < 4000; i++) {

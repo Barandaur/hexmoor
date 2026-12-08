@@ -100,3 +100,33 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
   .pvp { font-size:1.1em; }
 }
 .row-links { display:flex; gap:12px; }
+.board-wrap { overflow:hidden; border-radius:18px; }
+.sea { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.board-host { position:relative; width:100%; height:100%; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+.board-host .board { pointer-events:auto; }
+.board-host .board .sea-bg { pointer-events:none; }
+.dice-overlay { position:absolute; right:12px; bottom:12px; display:flex; gap:10px; align-items:center; pointer-events:none; z-index:2; }
+.dice-overlay.hidden { display:none; }
+.die { width:42px; height:42px; background:linear-gradient(145deg,#fffdf6,#e8dfca); border-radius:9px; box-shadow:0 4px 10px #0007, inset 0 -3px 0 #0002; display:grid; grid-template:repeat(3,1fr)/repeat(3,1fr); padding:6px; gap:2px; }
+.die i { display:block; }
+.die i.pip { background:#2a2118; border-radius:50%; width:7px; height:7px; place-self:center; }
+.dice-overlay.rolling .die { animation:tumble var(--dur) cubic-bezier(.2,.7,.3,1) both; }
+@keyframes tumble {
+  0% { transform:translate(calc(var(--dx) * -3), -140px) rotate(0) scale(1.15); opacity:0; }
+  15% { opacity:1; }
+  55% { transform:translate(calc(var(--dx) * -.6), 8px) rotate(calc(var(--rot) * .8)) scale(1); }
+  72% { transform:translate(calc(var(--dx) * -.25), -14px) rotate(calc(var(--rot) * .93)); }
+  86% { transform:translate(0, 2px) rotate(calc(var(--rot) * .99)); }
+  100% { transform:translate(0, 0) rotate(var(--rot)); }
+}
+.dice-total { min-width:36px; height:36px; border-radius:50%; background:#000a; color:#fff; font-weight:800; font-size:1.2em; display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); }
+.dice-overlay.settled .dice-total { opacity:1; transform:scale(1); }
+.dice-total.seven { background:#b83a3a; }
+.spectate { display:grid; gap:8px; }
+.spectate .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.mini-hand { font-size:.75em; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media (prefers-reduced-motion: reduce) { .dice-overlay.rolling .die { animation:none; } .pulse { animation:none; } }
+
+.foam { stroke:#e9f6ff; stroke-width:9; opacity:.35; animation:foam 4s ease-in-out infinite; pointer-events:none; }
+@keyframes foam { 0%,100% { stroke-width:7; opacity:.25; } 50% { stroke-width:13; opacity:.5; } }
+@media (prefers-reduced-motion: reduce) { .foam { animation:none; } }

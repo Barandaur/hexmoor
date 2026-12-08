@@ -3,7 +3,7 @@ import { HardBot } from './bots/hard';
 import type { Bot } from './bots/types';
 import { MUSIC_STYLES, MusicEngine } from './audio/music';
 import { RULE_PRESETS } from './engine/config';
-import { newRecord, type GameRecord } from './engine/record';
+import { finalState, newRecord, type GameRecord } from './engine/record';
 import { clearHistory, loadHistory, loadInProgress, loadRecord, saveInProgress } from './store/history';
 import { THEMES, type Theme } from './themes/theme';
 import { barChart } from './ui/charts';
@@ -134,10 +134,11 @@ function bots(): Record<number, Bot> {
   return { 1: new HardBot(), 2: new HardBot(), 3: new HardBot(), 4: new HardBot(), 5: new HardBot() };
 }
 
-function startGame(rec: GameRecord) {
+function startGame(rec: GameRecord, spectator = false) {
   applyTheme(theme());
   audio.syncMusic();
   const b = bots();
+  if (spectator) b[0] = new HardBot();
   for (const k of Object.keys(b)) if (+k >= rec.players.length) delete b[+k];
   show(
     () =>
@@ -145,17 +146,35 @@ function startGame(rec: GameRecord) {
         record: rec,
         theme: theme(),
         bots: b,
-        human: HUMAN,
+        human: spectator ? -1 : HUMAN,
+        spectator,
         botDelay: settings.botDelay,
         audio,
-        onFinish: (r) => showReport(r, true),
+        onFinish: (r) => (spectator ? showReport(r, false, finalState(r).winner ?? 0, true) : showReport(r, true)),
         onQuit: home,
       }),
   );
 }
 
-function showReport(rec: GameRecord, save: boolean) {
-  show(() => new PostGameScreen(root, { record: rec, theme: theme(), human: HUMAN, save, onHome: home }));
+function showReport(rec: GameRecord, save: boolean, human = HUMAN, spectator = false) {
+  show(
+    () =>
+      new PostGameScreen(root, {
+        record: rec,
+        theme: theme(),
+        human,
+        save,
+        onHome: home,
+        onPerspective: spectator ? (p) => showReport(rec, false, p, true) : undefined,
+      }),
+  );
+}
+
+function watchBots() {
+  const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
+  const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli', 'Fenn'];
+  const players = Array.from({ length: rules.playerCount }, (_, i) => ({ name: `${names[i]} (bot)`, isBot: true }));
+  startGame(newRecord((Math.random() * 2 ** 32) >>> 0, players, rules), true);
 }
 
 function newGame(seedInput: string) {
@@ -204,6 +223,7 @@ function home() {
         h('p', { class: 'muted' }, 'Settle a hex island against three hard bots. Every game is recorded so you can replay it and review each decision.'),
         resume ? h('button', { class: 'btn primary big', onclick: () => startGame(resume) }, `Resume game (${resume.actions.length} moves in)`) : null,
         h('button', { class: 'btn primary big', onclick: () => newGame(seed.value) }, 'New game'),
+        h('button', { class: 'btn big', onclick: watchBots }, '👀 Watch bots play'),
         h(
           'div',
           { class: 'form' },
