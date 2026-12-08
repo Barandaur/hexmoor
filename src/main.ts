@@ -1,7 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { HardBot } from './bots/hard';
 import type { Bot } from './bots/types';
-import { MusicEngine } from './audio/music';
+import { MUSIC_STYLES, MusicEngine } from './audio/music';
 import { RULE_PRESETS } from './engine/config';
 import { newRecord, type GameRecord } from './engine/record';
 import { clearHistory, loadHistory, loadInProgress, loadRecord, saveInProgress } from './store/history';
@@ -25,6 +25,8 @@ interface Settings {
   botDelay: number;
   music: boolean;
   sfx: boolean;
+  /** '' = the theme's own style. */
+  musicStyle: string;
 }
 const settings: Settings = {
   name: 'You',
@@ -33,6 +35,7 @@ const settings: Settings = {
   botDelay: 450,
   music: true,
   sfx: true,
+  musicStyle: '',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -93,7 +96,7 @@ const audio = {
       music?.pause();
       const e = ensureEngine();
       if (!e) return;
-      const style = src.slice('procedural:'.length);
+      const style = settings.musicStyle || src.slice('procedural:'.length);
       if (e.style.id !== style) {
         e.stop();
         e.setStyle(style);
@@ -210,6 +213,12 @@ function home() {
           h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),
           h('label', {}, 'Bot speed', speed),
           t.music ? h('label', { class: 'row' }, musicBox, 'Music') : null,
+          h(
+            'label',
+            {},
+            'Music style',
+            select(settings.musicStyle, [['', 'Theme default'], ...Object.values(MUSIC_STYLES).map((m): [string, string] => [m.id, m.label ?? m.id])], (v) => ((settings.musicStyle = v), saveSettings(), audio.syncMusic())),
+          ),
           h('label', { class: 'row' }, sfxBox, 'Sound effects'),
         ),
         h('button', { class: 'btn', onclick: historyScreen }, 'History & progress'),

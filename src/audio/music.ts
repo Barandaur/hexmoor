@@ -17,9 +17,39 @@ export interface MusicStyle {
   padCutoff: number;
   bell: boolean;
   swing: number;
+  label?: string;
+  /** Accompaniment: 'arp' (straight arpeggio) or 'fingerpick' (alternating-bass guitar pattern). */
+  accompaniment?: 'arp' | 'fingerpick';
+  /** Melody voice: plucked string, bell, or a breathy flute. */
+  lead?: 'pluck' | 'bell' | 'flute';
+  /** Chance of a melody note on a quarter-note slot (0..1). */
+  melodyDensity?: number;
+  /** Percussion: 'folk' frame drum + shaker, 'soft' only in tense moments, 'none'. */
+  drums?: 'folk' | 'soft' | 'none';
+  reverbWet?: number;
 }
 
 export const MUSIC_STYLES: Record<string, MusicStyle> = {
+  // Default: slow, warm and spacious. Fingerpicked guitar, soft string pad, a breathy flute that
+  // comes and goes, almost no percussion until the endgame. Original material, written to sit
+  // under long thinking turns without getting tiring.
+  hearth: {
+    id: 'hearth',
+    label: 'Hearth (chill, acoustic)',
+    bpm: 66,
+    root: 55,
+    scale: [0, 2, 4, 5, 7, 9, 11],
+    progression: [0, 5, 3, 4, 0, 2, 3, 4, 5, 3, 0, 4, 5, 3, 1, 4],
+    pluckWave: 'sawtooth',
+    padCutoff: 750,
+    bell: false,
+    swing: 0.06,
+    accompaniment: 'fingerpick',
+    lead: 'flute',
+    melodyDensity: 0.45,
+    drums: 'soft',
+    reverbWet: 0.5,
+  },
   // Warm folk feel: D dorian, plucked strings over a soft pad, frame drum.
   hexmoor: {
     id: 'hexmoor',
@@ -31,6 +61,7 @@ export const MUSIC_STYLES: Record<string, MusicStyle> = {
     padCutoff: 1100,
     bell: false,
     swing: 0.12,
+    label: 'Tavern (upbeat folk)',
   },
   // Night/ethereal: E lydian, bells and a glassy pad.
   starfall: {
@@ -43,6 +74,7 @@ export const MUSIC_STYLES: Record<string, MusicStyle> = {
     padCutoff: 1800,
     bell: true,
     swing: 0,
+    label: 'Starfall (ethereal)',
   },
 };
 
@@ -71,7 +103,8 @@ export class MusicEngine {
   private melodyDeg = 7;
   private rand = seeded(1);
   intensity = 1;
-  style: MusicStyle = MUSIC_STYLES.hexmoor;
+  style: MusicStyle = MUSIC_STYLES.hearth;
+  private wet!: GainNode;
 
   constructor(readonly ctx: BaseAudioContext, destination: AudioNode = ctx.destination) {
     const comp = ctx.createDynamicsCompressor();
@@ -88,6 +121,7 @@ export class MusicEngine {
     this.reverb.buffer = this.impulse(2.6);
     const wet = ctx.createGain();
     wet.gain.value = 0.35;
+    this.wet = wet;
     this.reverb.connect(wet).connect(this.master);
     this.musicBus.connect(this.master);
     this.musicBus.connect(this.reverb);
@@ -108,8 +142,9 @@ export class MusicEngine {
   }
 
   setStyle(id: string) {
-    this.style = MUSIC_STYLES[id] ?? MUSIC_STYLES.hexmoor;
+    this.style = MUSIC_STYLES[id] ?? MUSIC_STYLES.hearth;
     this.rand = seeded(id.length * 7919);
+    this.wet.gain.value = this.style.reverbWet ?? 0.35;
   }
 
   setMusicVolume(v: number) {
@@ -166,25 +201,48 @@ export class MusicEngine {
     }
     if (pos === 8) this.bass(midiHz(this.degreeToMidi(chordRoot + (this.rand() < 0.5 ? 4 : 0), -1)), t, beat * 2);
 
-    // Arpeggiated plucks on 8ths.
-    if (pos % 2 === 0 && (this.intensity >= 1 || pos % 4 === 0)) {
+    if (st.accompaniment === 'fingerpick') {
+      // Alternating bass on beats, upper chord tones on the off-8ths; thinner when calm.
+      if (pos % 2 === 0) {
+        const eighth = pos / 2;
+        let midi: number;
+        if (eighth % 2 === 0) midi = this.degreeToMidi(eighth % 4 === 0 ? chordRoot : chordRoot + 4, -1);
+        else midi = this.degreeToMidi([chord[1], chord[2], chord[0] + 7][(eighth >> 1) % 3], 0);
+        if (this.intensity >= 1 || eighth % 2 === 0) this.guitar(midiHz(midi), t, eighth % 2 === 0 ? 0.11 : 0.07);
+      }
+    } else if (pos % 2 === 0 && (this.intensity >= 1 || pos % 4 === 0)) {
+      // Arpeggiated plucks on 8ths.
       const d = chord[(pos / 2) % 3] + (pos >= 8 ? 7 : 0);
       this.pluck(midiHz(this.degreeToMidi(d, 1)), t, 0.09);
     }
 
     // Melody: a random walk that lands on chord tones on strong beats, with phrases and rests.
-    const phraseRest = bar % 4 === 3 && pos >= 8;
-    if (!phraseRest && (pos % 4 === 0 || (pos % 2 === 0 && this.rand() < 0.35)) && this.rand() < 0.75) {
+    const flute = st.lead === 'flute';
+    const density = st.melodyDensity ?? 0.75;
+    // Flute phrases breathe: play two bars, rest two bars.
+    const phraseRest = flute ? bar % 4 >= 2 : bar % 4 === 3 && pos >= 8;
+    const slot = flute ? pos % 4 === 0 : pos % 4 === 0 || (pos % 2 === 0 && this.rand() < 0.35);
+    if (!phraseRest && slot && this.rand() < density) {
       if (pos % 4 === 0) {
         const targets = chord.map((c) => c + 7);
         this.melodyDeg = targets.reduce((a, b) => (Math.abs(b - this.melodyDeg) < Math.abs(a - this.melodyDeg) ? b : a));
       } else this.melodyDeg += this.rand() < 0.5 ? -1 : 1;
       this.melodyDeg = Math.max(5, Math.min(13, this.melodyDeg));
       const f = midiHz(this.degreeToMidi(this.melodyDeg, 1));
-      if (st.bell) this.bellTone(f, t, 0.08);
+      if (flute) this.flute(f, t, beat * (this.rand() < 0.4 ? 2 : 1), 0.05);
+      else if (st.bell) this.bellTone(f, t, 0.08);
       else this.pluck(f, t, 0.12, 0.6);
     }
 
+    if ((st.drums ?? 'folk') === 'none') return;
+    if (st.drums === 'soft') {
+      // Only a heartbeat-like low drum and a light shaker once the game gets tense.
+      if (this.intensity >= 2) {
+        if (pos === 0 || pos === 8) this.drum(t, 0.28, 70);
+        if (pos % 4 === 2) this.shaker(t, 0.025);
+      }
+      return;
+    }
     // Percussion: frame drum always, shaker from intensity 1, extra drive at 2.
     if (pos === 0 || pos === 10) this.drum(t, 0.5);
     if (pos === 4 || pos === 12) this.drum(t, 0.18, 160);
@@ -205,6 +263,7 @@ export class MusicEngine {
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = this.style.padCutoff;
+    const padPeak = this.style.accompaniment === 'fingerpick' ? 0.022 : 0.035;
     for (const det of [-6, 6]) {
       const o = this.ctx.createOscillator();
       o.type = 'sawtooth';
@@ -216,7 +275,7 @@ export class MusicEngine {
     }
     lp.connect(g).connect(this.musicBus);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.035, t + dur * 0.35);
+    g.gain.exponentialRampToValueAtTime(padPeak, t + dur * 0.45);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   }
 
@@ -244,6 +303,56 @@ export class MusicEngine {
     this.env(g, t, 0.005, peak, dur);
     o.start(t);
     o.stop(t + dur + 0.05);
+  }
+
+  /** Nylon-ish guitar: bright filtered saw with a fast decay and a falling filter. */
+  private guitar(f: number, t: number, peak: number) {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(Math.min(5000, f * 8), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(200, f * 1.5), t + 0.6);
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    o.connect(lp).connect(g).connect(this.musicBus);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(peak * 0.3, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.start(t);
+    o.stop(t + 1.5);
+  }
+
+  /** Breathy flute: sine + a touch of triangle, slow attack, delayed vibrato, a puff of noise. */
+  private flute(f: number, t: number, dur: number, peak: number) {
+    const g = this.ctx.createGain();
+    const vib = this.ctx.createOscillator();
+    const vibGain = this.ctx.createGain();
+    vib.frequency.value = 5;
+    vibGain.gain.setValueAtTime(0, t);
+    vibGain.gain.linearRampToValueAtTime(f * 0.006, t + Math.min(0.5, dur * 0.6));
+    vib.connect(vibGain);
+    for (const [type, amp] of [['sine', 1], ['triangle', 0.25]] as const) {
+      const o = this.ctx.createOscillator();
+      const og = this.ctx.createGain();
+      o.type = type;
+      o.frequency.value = f;
+      vibGain.connect(o.frequency);
+      og.gain.value = amp;
+      o.connect(og).connect(g);
+      o.start(t);
+      o.stop(t + dur + 0.3);
+    }
+    vib.start(t);
+    vib.stop(t + dur + 0.3);
+    g.connect(this.musicBus);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.12);
+    g.gain.setValueAtTime(peak, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.25);
+    this.noiseBurst(t, peak * 0.25, 0.12, 'bandpass', f * 2, this.musicBus);
   }
 
   private bellTone(f: number, t: number, peak: number) {

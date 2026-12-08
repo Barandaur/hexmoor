@@ -1,5 +1,5 @@
 // Writes a WAV preview of a music style: node scripts/audio-sample.mjs <style> <intensity> <seconds> <out.wav>
-// Needs `npx vite --port 5174` (keeps 5173 free for playing).
+// Needs `npx vite --port 5174 --bypass-lock` (5173 stays free for playing; the lock flag lets it run next to your dev server).
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 const [style = 'hexmoor', intensity = '1', seconds = '20', out = 'sample.wav'] = process.argv.slice(2);

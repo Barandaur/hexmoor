@@ -73,7 +73,7 @@ export const DEFAULT_THEME: Theme = {
     accent: '#e6a83a',
     players: ['#e45b5b', '#4f8fe6', '#f2f2f2', '#f0a03a', '#9b6be0', '#4cc39a'],
   },
-  music: 'procedural:hexmoor',
+  music: 'procedural:hearth',
   fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
 };
 
