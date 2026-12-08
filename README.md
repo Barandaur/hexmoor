@@ -37,6 +37,7 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 - `BENCH=1 npx vitest run tests/bench.test.ts --silent=false`: 20 hard-bot games, win spread and speed.
 - `OUT=/tmp/sample.json npx vitest run tests/sample.test.ts`: writes a finished sample game for import.
 - `node scripts/screens.mjs <dir>` with `npx vite preview --port 5174` running: Playwright screenshot smoke test (desktop + phone).
+- `node scripts/e2e-{trade,resume,tips,music,info,auto}.mjs`: focused UI checks (same server).
 - `node scripts/e2e-watch.mjs <dir>` with a server on 127.0.0.1:5174: watches a bots-only game (dice, sea ripple, pause/step/to-the-end, report perspective).
 - `node scripts/e2e-full.mjs <dir>` with `npx vite preview --port 5174` running: plays a whole game as the human through the UI and checks the report and history.
 
