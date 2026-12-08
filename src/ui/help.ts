@@ -65,6 +65,7 @@ export function installTooltips() {
     tip.style.top = `${y}px`;
   };
   const hide = () => (tip.style.display = 'none');
+  document.addEventListener('click', hide, true);
   document.addEventListener('pointerover', (e) => {
     const el = (e.target as Element).closest?.('[data-tip]') as HTMLElement | null;
     if (el && e.pointerType === 'mouse') show(el);

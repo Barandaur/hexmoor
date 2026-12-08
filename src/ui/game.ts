@@ -258,7 +258,12 @@ export class GameScreen {
     this.fx.syncViewBox(board);
     this.panelEl.replaceChildren(
       ...[
-        h('div', { class: 'status' }, this.statusText()),
+        h(
+          'div',
+          { class: 'topbar' },
+          h('div', { class: 'status' }, this.statusText()),
+          h('button', { class: 'btn sm', 'data-tip': this.spectating ? 'Back to the menu' : 'Your game is saved after every move. This returns to the menu; use Resume game there to continue.', onclick: () => this.o.onQuit() }, this.spectating ? '⏏ Menu' : '💾 Save & menu'),
+        ),
         this.toast ? h('div', { class: 'toast' }, this.toast) : null,
         this.spectating ? this.spectatorControls() : null,
         this.showInfo ? insightPanel(s, t, this.rolls) : null,
@@ -273,7 +278,6 @@ export class GameScreen {
         h(
           'div',
           { class: 'row-links' },
-          h('button', { class: 'link quit', onclick: () => (this.spectating || confirm('Leave this game? It is saved and you can resume it.')) && this.o.onQuit() }, 'Menu'),
           h('button', { class: 'link', onclick: () => (this.o.audio.toggleMusic(), this.render()) }, this.o.audio.musicOn ? '🔊 Music on' : '🔇 Music off'),
           this.volumeSlider(),
           h('button', { class: `link${this.showInfo ? ' on' : ''}`, onclick: () => ((this.showInfo = !this.showInfo), this.render()) }, this.showInfo ? '📊 Hide info' : '📊 Info'),

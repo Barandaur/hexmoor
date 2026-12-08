@@ -204,3 +204,6 @@ button[data-tip] { cursor:pointer; }
 .vol { width:90px; accent-color:var(--accent); }
 .row-links { align-items:center; flex-wrap:wrap; }
 .import { display:grid; gap:4px; margin-top:12px; font-size:.85em; }
+.topbar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.file-btn { display:block; text-align:center; position:relative; overflow:hidden; }
+.file-btn .import-input { position:absolute; inset:0; opacity:0; cursor:pointer; }

@@ -8,7 +8,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 await page.goto('http://127.0.0.1:5174/');
 await page.evaluate(() => { localStorage.clear(); localStorage.setItem('hexmoor.settings.v1', JSON.stringify({ botDelay: 100000, music: false })); });
 await page.goto('http://127.0.0.1:5174/');
-await page.setInputFiles('label.import input[type=file]', file);
+await page.setInputFiles('input.import-input', file);
 await page.waitForSelector('svg.board', { timeout: 10000 });
 const status = await page.locator('.status').textContent();
 const vp = await page.locator('.pcard .pvp').allTextContents();

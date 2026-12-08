@@ -311,6 +311,12 @@ function home() {
         h('button', { class: 'btn primary big', onclick: () => newGame(seed.value) }, 'New game'),
         h('button', { class: 'btn big', onclick: watchBots }, '👀 Watch bots play'),
         h(
+          'label',
+          { class: 'btn big file-btn', 'data-tip': 'Unfinished games resume; finished ones open their report.' },
+          '📂 Open a game file…',
+          h('input', { type: 'file', accept: 'application/json,.json', class: 'import-input', onchange: (e: Event) => importFile(e) }),
+        ),
+        h(
           'div',
           { class: 'form' },
           h('label', {}, 'Your name', name),
@@ -362,7 +368,7 @@ function home() {
           ),
         ),
         h('button', { class: 'btn', onclick: historyScreen }, 'History & progress'),
-        h('label', { class: 'muted import' }, 'Open a game file (.json): unfinished games resume, finished ones open their report', h('input', { type: 'file', accept: 'application/json,.json', class: 'file', onchange: (e: Event) => importFile(e) })),
+
       ),
     );
     return null;
