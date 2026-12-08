@@ -207,3 +207,5 @@ button[data-tip] { cursor:pointer; }
 .topbar { display:flex; justify-content:space-between; align-items:center; gap:8px; }
 .file-btn { display:block; text-align:center; position:relative; overflow:hidden; }
 .file-btn .import-input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.advanced { margin-top:14px; border-top:1px solid #2a4a5c; padding-top:6px; }
+.advanced summary { cursor:pointer; }

@@ -204,55 +204,65 @@ export class PostGameScreen {
     const sorted = [...L.players].sort((a, b) => a.z - b.z);
     const unlucky = sorted[0];
     const lucky = sorted[sorted.length - 1];
-    const dice = barChart(
-      `Dice: ${L.totalRolls} rolls (${L.diceFairness.verdict})`,
-      Object.keys(L.rollCounts).map((k) => ({ label: k, actual: L.rollCounts[+k], expected: L.expectedCounts[+k] })),
-    );
-    const yourNums = me.numbers.length
+    const ord = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+    const sign = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`;
+    const luckWord = (pct: number) =>
+      pct >= 90 ? 'blessed' : pct >= 70 ? 'lucky' : pct >= 30 ? 'average' : pct >= 10 ? 'unlucky' : 'cursed';
+    const hitsChart = me.numbers.length
+      ? barChart('Your numbers: how often each came up vs expected', me.numbers.map((n) => ({ label: String(n.total), actual: n.rolled, expected: n.expected })))
+      : null;
+    const cardsChart = me.numbers.length
       ? barChart(
-          'Your numbers: cards each number paid you vs expected (weighted by how many of your buildings sit on it)',
+          'Your numbers weighted by stake: cards each number paid you vs expected (one per building on it, two per town)',
           me.numbers.map((n) => ({ label: String(n.total), actual: n.cards, expected: n.expectedCards })),
         )
       : null;
-    const luckWord = (pct: number) =>
-      pct >= 90 ? 'blessed' : pct >= 70 ? 'lucky' : pct >= 30 ? 'average' : pct >= 10 ? 'unlucky' : 'cursed';
+    const dice = barChart(
+      `All dice: ${L.totalRolls} rolls (${L.diceFairness.verdict})`,
+      Object.keys(L.rollCounts).map((k) => ({ label: k, actual: L.rollCounts[+k], expected: L.expectedCounts[+k] })),
+    );
+    const fogLine = me.fogRolls
+      ? `☁ The ${t.names.robber} sat on one of your tiles for ${me.fogRolls} rolls. Its number came up ${me.fogHits} time${me.fogHits === 1 ? '' : 's'} (expected ${me.fogExpectedHits.toFixed(1)}), costing you ${me.blockedByRobber} card${me.blockedByRobber === 1 ? '' : 's'}${me.fogHits > me.fogExpectedHits + 0.5 ? ': unlucky' : me.fogHits + 0.5 < me.fogExpectedHits ? ': it mostly sat idle' : ''}.`
+      : `The ${t.names.robber} never sat on your tiles.`;
     return h(
       'div',
       {},
+      h('h3', {}, 'Simple'),
       h(
         'div',
         { class: 'acc' },
-        h('div', { class: 'hero' }, `${me.percentile}th`),
+        h('div', { class: 'hero' }, ord(me.percentile)),
         h('div', { class: 'muted' }, `luck percentile: you were ${luckWord(me.percentile)}`),
-        h(
-          'p',
-          {},
-          `You collected ${me.actualCards} cards from rolls; your placements should have given ${me.expectedCards.toFixed(1)} (${me.luckCards >= 0 ? '+' : ''}${me.luckCards.toFixed(1)}): ` +
-            `the dice gave ${me.diceLuckCards >= 0 ? '+' : ''}${me.diceLuckCards.toFixed(1)} and the ${t.names.robber} took ${me.blockedByRobber} on rolls that should have paid you. ` +
-            `Counting early rolls more, because early cards snowball: ${me.weightedLuckCards >= 0 ? '+' : ''}${me.weightedLuckCards.toFixed(1)} cards.`,
-        ),
+        h('p', {}, `You got ${me.actualCards} cards from rolls; your placements should have given about ${Math.round(me.expectedCards)}.`),
       ),
       h(
         'div',
         { class: 'awards' },
-        h('div', { class: 'award' }, '🍀 Luckiest: ', h('b', {}, this.name(lucky.player)), ` (${lucky.percentile}th pct)`),
-        h('div', { class: 'award' }, '🌧 Unluckiest: ', h('b', {}, this.name(unlucky.player)), ` (${unlucky.percentile}th pct)`),
+        h('div', { class: 'award' }, '🍀 Luckiest: ', h('b', {}, this.name(lucky.player)), ` (${ord(lucky.percentile)} pct)`),
+        h('div', { class: 'award' }, '🌧 Unluckiest: ', h('b', {}, this.name(unlucky.player)), ` (${ord(unlucky.percentile)} pct)`),
       ),
-      me.fogRolls
-        ? h(
-            'p',
-            {},
-            `☁ The ${t.names.robber} sat on one of your tiles for ${me.fogRolls} rolls. Its number came up ${me.fogHits} time${me.fogHits === 1 ? '' : 's'} (expected ${me.fogExpectedHits.toFixed(1)}), costing you ${me.blockedByRobber} card${me.blockedByRobber === 1 ? '' : 's'}${me.fogHits > me.fogExpectedHits + 0.5 ? ': unlucky' : me.fogHits + 0.5 < me.fogExpectedHits ? ': it mostly sat idle' : ''}.`,
-          )
-        : h('p', { class: 'muted' }, `The ${t.names.robber} never sat on your tiles.`),
-      dice,
-      yourNums,
+      hitsChart,
       h(
-        'table',
-        { class: 'tbl' },
-        h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} hits / exp.`), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
-        ...L.players.map((p) =>
-          h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, `${p.diceLuckCards >= 0 ? '+' : ''}${p.diceLuckCards.toFixed(1)}`), h('td', {}, `${p.percentile}`), h('td', {}, `${p.fogHits} / ${p.fogExpectedHits.toFixed(1)}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
+        'details',
+        { class: 'advanced', open: true },
+        h('summary', {}, h('h3', { style: 'display:inline' }, 'Advanced')),
+        h(
+          'p',
+          {},
+          `Luck in cards: ${sign(me.luckCards)} (${me.actualCards} got vs ${me.expectedCards.toFixed(1)} expected). ` +
+            `The dice alone gave ${sign(me.diceLuckCards)}; the ${t.names.robber} took ${me.blockedByRobber} on rolls that should have paid you. ` +
+            `Weighting early rolls more, because early cards snowball: ${sign(me.weightedLuckCards)}.`,
+        ),
+        h('p', {}, fogLine),
+        cardsChart,
+        dice,
+        h(
+          'table',
+          { class: 'tbl' },
+          h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} hits / exp.`), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
+          ...L.players.map((p) =>
+            h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, sign(p.diceLuckCards)), h('td', {}, `${p.percentile}`), h('td', {}, `${p.fogHits} / ${p.fogExpectedHits.toFixed(1)}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
+          ),
         ),
       ),
     );
