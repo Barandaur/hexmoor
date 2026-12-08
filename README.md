@@ -37,6 +37,7 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 - `BENCH=1 npx vitest run tests/bench.test.ts --silent=false`: 20 hard-bot games, win spread and speed.
 - `OUT=/tmp/sample.json npx vitest run tests/sample.test.ts`: writes a finished sample game for import.
 - `node scripts/screens.mjs <dir>` with `npm run preview` running: Playwright screenshot smoke test (desktop + phone).
+- `node scripts/e2e-full.mjs <dir>` with `npm run preview` running: plays a whole game as the human through the UI and checks the report and history.
 
 ## Naming
 
