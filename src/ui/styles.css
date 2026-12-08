@@ -203,3 +203,4 @@ button[data-tip] { cursor:pointer; }
 .toggle.on { background:#2f6b4f; color:#fff; border-color:#3ddc84; }
 .vol { width:90px; accent-color:var(--accent); }
 .row-links { align-items:center; flex-wrap:wrap; }
+.import { display:grid; gap:4px; margin-top:12px; font-size:.85em; }

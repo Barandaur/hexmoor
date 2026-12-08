@@ -362,7 +362,7 @@ function home() {
           ),
         ),
         h('button', { class: 'btn', onclick: historyScreen }, 'History & progress'),
-        h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: (e: Event) => importFile(e) }),
+        h('label', { class: 'muted import' }, 'Open a game file (.json): unfinished games resume, finished ones open their report', h('input', { type: 'file', accept: 'application/json,.json', class: 'file', onchange: (e: Event) => importFile(e) })),
       ),
     );
     return null;
@@ -372,7 +372,12 @@ function home() {
 function importFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (!f) return;
-  void f.text().then((txt) => showReport(JSON.parse(txt) as GameRecord, false));
+  void f.text().then((txt) => {
+    const rec = JSON.parse(txt) as GameRecord;
+    if (finalState(rec).phase === 'gameOver') return showReport(rec, false);
+    saveInProgress(rec);
+    startGame(rec);
+  });
 }
 
 function historyScreen() {
