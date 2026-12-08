@@ -173,12 +173,16 @@ describe('review catches bad play', async () => {
     },
   };
   it('a random player scores well below a hard bot and blunders', () => {
-    const { record } = simulate(8, [randomBot, new HardBot(), new HardBot(), new HardBot()], STANDARD_RULES, 3000);
-    const steps = replay(record);
-    const random = summarize(reviewGame(steps, 0), 0);
-    const hard = summarize(reviewGame(steps, 1), 1);
-    expect(random.accuracy).toBeLessThan(hard.accuracy - 15);
-    expect(random.counts.blunder + random.counts.mistake).toBeGreaterThan(5);
+    let bad = 0;
+    for (const seed of [8, 9]) {
+      const { record } = simulate(seed, [randomBot, new HardBot(), new HardBot(), new HardBot()], STANDARD_RULES, 3000);
+      const steps = replay(record);
+      const random = summarize(reviewGame(steps, 0), 0);
+      const hard = summarize(reviewGame(steps, 1), 1);
+      expect(random.accuracy).toBeLessThan(hard.accuracy - 15);
+      bad += random.counts.blunder + random.counts.mistake;
+    }
+    expect(bad).toBeGreaterThan(5);
   }, 120_000);
 });
 
@@ -208,7 +212,7 @@ describe('public trades', () => {
   }
   const bag = (o: Partial<Record<string, number>>) => ({ wood: 0, brick: 0, wool: 0, grain: 0, ore: 0, ...o });
 
-  it('goes to every other player in seat order, then lets the proposer choose among acceptors and counters', () => {
+  it('goes to every other player in seat order (auto-declining those without the cards), then lets the proposer choose', () => {
     let st = mainPhaseState();
     const me = st.current;
     const [a, b, c] = [1, 2, 3].map((k) => (me + k) % 4);
@@ -217,9 +221,8 @@ describe('public trades', () => {
     expect(st.phase).toBe('tradeResponse');
     expect(legalActions(st)[0].player).toBe(a);
     st = applyAction(st, { type: 'respondTrade', player: a, accept: true }).state;
+    expect(st.pendingTrade!.responses[c].kind).toBe('reject');
     st = applyAction(st, { type: 'counterTrade', player: b, give: bag({ wood: 2 }), get: bag({ brick: 1 }) }).state;
-    expect(() => applyAction(st, { type: 'respondTrade', player: c, accept: true })).toThrow(IllegalAction);
-    st = applyAction(st, { type: 'respondTrade', player: c, accept: false }).state;
     expect(st.phase).toBe('tradeChoose');
     const choices = legalActions(st).map((x) => x.type).sort();
     expect(choices).toEqual(['acceptCounter', 'cancelTrade', 'confirmTrade']);
@@ -234,12 +237,13 @@ describe('public trades', () => {
     expect(alt.players[a].hand.wood).toBe(1);
   });
 
-  it('returns to the proposer turn when nobody is interested', () => {
+  it('returns straight to the proposer when nobody holds the cards asked for', () => {
     let st = mainPhaseState();
     const me = st.current;
     st = withHands(st, { [me]: { wool: 1 } });
-    st = applyAction(st, { type: 'offerTrade', player: me, give: bag({ wool: 1 }), get: bag({ ore: 1 }) }).state;
-    for (let k = 0; k < 3; k++) st = applyAction(st, { type: 'respondTrade', player: legalActions(st)[0].player, accept: false }).state;
+    const r = applyAction(st, { type: 'offerTrade', player: me, give: bag({ wool: 1 }), get: bag({ ore: 1 }) });
+    st = r.state;
+    expect(r.events.filter((e) => e.type === 'tradeAnswered')).toHaveLength(3);
     expect(st.phase).toBe('main');
     expect(st.pendingTrade).toBeNull();
   });

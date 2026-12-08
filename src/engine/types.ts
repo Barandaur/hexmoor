@@ -87,7 +87,7 @@ export type Phase =
 export type TradeResponse =
   | { kind: 'pending' }
   | { kind: 'accept' }
-  | { kind: 'reject' }
+  | { kind: 'reject'; auto?: boolean }
   /** A counter-proposal, expressed from the proposer's side: what the proposer would give and get. */
   | { kind: 'counter'; give: ResourceBag; get: ResourceBag };
 

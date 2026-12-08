@@ -461,7 +461,7 @@ export class GameScreen {
       { class: 'answers' },
       ...tr.order.map((o) => {
         const r = tr.responses[o];
-        const label = r.kind === 'pending' ? '…' : r.kind === 'accept' ? '✅ accepts' : r.kind === 'reject' ? '✋ declines' : `🔄 counters ${RESOURCES.filter((x) => r.get[x]).map((x) => `${r.get[x]}${t.icons[x]}`).join('')} for ${RESOURCES.filter((x) => r.give[x]).map((x) => `${r.give[x]}${t.icons[x]}`).join('')}`;
+        const label = r.kind === 'pending' ? '…' : r.kind === 'accept' ? '✅ accepts' : r.kind === 'reject' ? (r.auto ? "✋ doesn't have the cards" : '✋ declines') : `🔄 counters ${RESOURCES.filter((x) => r.get[x]).map((x) => `${r.get[x]}${t.icons[x]}`).join('')} for ${RESOURCES.filter((x) => r.give[x]).map((x) => `${r.give[x]}${t.icons[x]}`).join('')}`;
         return h('div', { class: 'muted' }, `${this.state.players[o].name}: ${label}`);
       }),
     );
@@ -595,7 +595,7 @@ export class GameScreen {
               return h('div', { class: 'answer ok' }, h('span', {}, `✅ ${name} accepts`), h('button', { class: 'btn primary sm', onclick: () => this.dispatch({ type: 'confirmTrade', player: p, with: o }) }, 'Trade'));
             if (r.kind === 'counter')
               return h('div', { class: 'answer counter' }, h('span', {}, `🔄 ${name}: you give ${bagStr(r.give)}, get ${bagStr(r.get)}`), h('button', { class: 'btn sm', onclick: () => this.dispatch({ type: 'acceptCounter', player: p, from: o }) }, 'Accept counter'));
-            return h('div', { class: 'answer no' }, `✋ ${name} declines`);
+            return h('div', { class: 'answer no' }, r.kind === 'reject' && r.auto ? `✋ ${name} doesn't have the cards` : `✋ ${name} declines`);
           }),
           h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'cancelTrade', player: p }) }, 'Withdraw offer'),
         ),

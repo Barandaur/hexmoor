@@ -583,6 +583,13 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
       s.pendingTrade = { from: a.player, give: { ...a.give }, get: { ...a.get }, order, responses };
       s.phase = 'tradeResponse';
       ev.push({ type: 'tradeOffered', from: a.player, give: { ...a.give }, get: { ...a.get } });
+      // Players who cannot supply what is asked decline automatically.
+      for (const o of order) {
+        if (hasBag(s.players[o].hand, a.get)) continue;
+        responses[o] = { kind: 'reject', auto: true };
+        ev.push({ type: 'tradeAnswered', from: a.player, by: o, response: responses[o] });
+      }
+      settleIfAllAnswered(s, ev);
       break;
     }
     case 'respondTrade':
@@ -601,15 +608,7 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
       }
       t.responses[a.player] = response;
       ev.push({ type: 'tradeAnswered', from: t.from, by: a.player, response });
-      if (t.order.every((o) => t.responses[o].kind !== 'pending')) {
-        const interest = t.order.some((o) => t.responses[o].kind === 'accept' || t.responses[o].kind === 'counter');
-        if (interest) s.phase = 'tradeChoose';
-        else {
-          ev.push({ type: 'tradeRejected', from: t.from });
-          s.pendingTrade = null;
-          s.phase = 'main';
-        }
-      }
+      settleIfAllAnswered(s, ev);
       break;
     }
     case 'confirmTrade':
@@ -673,6 +672,18 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
 }
 
 export const MAX_OFFERS_PER_TURN = 3;
+
+function settleIfAllAnswered(s: GameState, ev: GameEvent[]) {
+  const t = s.pendingTrade;
+  if (!t || t.order.some((o) => t.responses[o].kind === 'pending')) return;
+  if (t.order.some((o) => t.responses[o].kind === 'accept' || t.responses[o].kind === 'counter')) {
+    s.phase = 'tradeChoose';
+    return;
+  }
+  ev.push({ type: 'tradeRejected', from: t.from });
+  s.pendingTrade = null;
+  s.phase = 'main';
+}
 
 function validTradeShape(give: ResourceBag, get: ResourceBag): boolean {
   if (bagTotal(give) === 0 || bagTotal(get) === 0) return false;
