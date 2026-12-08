@@ -1,4 +1,4 @@
-import { N_FEATURES, stateFeatures } from './features';
+import { FEATURE_NAMES, N_FEATURES, stateFeatures } from './features';
 import type { GameState, PlayerId } from '../engine/types';
 
 export interface ValueModelWeights {
@@ -11,7 +11,11 @@ export interface ValueModelWeights {
   w2: number[];
   b2: number;
   lin: number[];
+  alpha?: number;
 }
+
+export const H_FEATURE = FEATURE_NAMES.indexOf('hOwn');
+export const H_SCALE = 10;
 
 export function initWeights(nHidden: number, mean: number[], std: number[], rand: () => number): ValueModelWeights {
   const nIn = N_FEATURES;
@@ -23,15 +27,16 @@ export function initWeights(nHidden: number, mean: number[], std: number[], rand
     std,
     w1: Array.from({ length: nIn * nHidden }, () => (rand() * 2 - 1) * sc),
     b1: new Array(nHidden).fill(0),
-    w2: Array.from({ length: nHidden }, () => (rand() * 2 - 1) / Math.sqrt(nHidden)),
+    w2: new Array(nHidden).fill(0),
     b2: 0,
     lin: new Array(nIn).fill(0),
+    alpha: 1,
   };
 }
 
 export function strength(m: ValueModelWeights, x: Float64Array, off: number, hidden?: Float64Array): number {
   const { nIn, nHidden, mean, std, w1, b1, w2, lin } = m;
-  let out = m.b2;
+  let out = m.b2 + (m.alpha ?? 0) * H_SCALE * x[off + H_FEATURE];
   for (let j = 0; j < nIn; j++) out += lin[j] * ((x[off + j] - mean[j]) / std[j]);
   for (let h = 0; h < nHidden; h++) {
     let z = b1[h];

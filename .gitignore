@@ -4,3 +4,5 @@ dev-dist
 *.log
 dist-train
 train-out*
+train-data
+tune-out

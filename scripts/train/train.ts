@@ -4,7 +4,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { HardBot } from '../../src/bots/hard';
 import { N_FEATURES, stateFeatures } from '../../src/bots/features';
-import { initWeights, learnedEvaluator, strength, type ValueModelWeights } from '../../src/bots/model';
+import { H_FEATURE, H_SCALE, initWeights, learnedEvaluator, strength, type ValueModelWeights } from '../../src/bots/model';
 import type { Bot } from '../../src/bots/types';
 import { actor, applyAction, createGame, legalActions } from '../../src/engine/game';
 import { Rng } from '../../src/engine/rng';
@@ -123,6 +123,22 @@ function toDataset(games: GameResult[]): Dataset {
   return { x, y, game };
 }
 
+function saveDataset(path: string, d: Dataset) {
+  const head = new Int32Array([d.y.length]);
+  writeFileSync(path, Buffer.concat([Buffer.from(head.buffer), Buffer.from(d.x.buffer), Buffer.from(d.y.buffer), Buffer.from(d.game.buffer)]));
+}
+
+function loadDataset(path: string): Dataset {
+  const b = readFileSync(path);
+  const n = b.readInt32LE(0);
+  const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  let o = 4;
+  const x = new Float32Array(ab.slice(o, (o += n * ROW * 4)));
+  const y = new Int8Array(ab.slice(o, (o += n)));
+  const game = new Int32Array(ab.slice(o, o + n * 4));
+  return { x, y, game };
+}
+
 function concat(ds: Dataset[]): Dataset {
   const n = ds.reduce((a, d) => a + d.y.length, 0);
   const out: Dataset = { x: new Float32Array(n * ROW), y: new Int8Array(n), game: new Int32Array(n) };
@@ -136,7 +152,7 @@ function concat(ds: Dataset[]): Dataset {
   return out;
 }
 
-function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number; epochs: number; lr: number; l2: number; seed: number }) {
+function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number; epochs: number; lr: number; l2: number; seed: number; alphaOnly?: boolean }) {
   const rand = mulberry32(opts.seed);
   const n = d.y.length;
   const isVal = (i: number) => d.game[i] % 10 === 0;
@@ -170,6 +186,10 @@ function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number;
   let gb2 = 0;
   let mb2 = 0;
   let vb2 = 0;
+  let ga = 0;
+  let ma = 0;
+  let va = 0;
+  if (m.alpha === undefined) m.alpha = 1;
   let step = 0;
   const xrow = new Float64Array(ROW);
   const hid = Array.from({ length: NP }, () => new Float64Array(H));
@@ -196,6 +216,7 @@ function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number;
     for (let b0 = 0; b0 < trainIdx.length; b0 += batch) {
       for (const g of grads) g.fill(0);
       gb2 = 0;
+      ga = 0;
       const bEnd = Math.min(trainIdx.length, b0 + batch);
       for (let bi = b0; bi < bEnd; bi++) {
         const i = trainIdx[bi];
@@ -207,6 +228,8 @@ function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number;
         for (let p = 0; p < NP; p++) {
           const dz = e[p] / se - (d.y[i] === p ? 1 : 0);
           gb2 += dz;
+          ga += dz * H_SCALE * xrow[p * N_FEATURES + H_FEATURE];
+          if (opts.alphaOnly) continue;
           for (let j = 0; j < N_FEATURES; j++) xn[j] = (xrow[p * N_FEATURES + j] - m.mean[j]) / m.std[j];
           for (let j = 0; j < N_FEATURES; j++) grads[3][j] += dz * xn[j];
           for (let h = 0; h < H; h++) {
@@ -223,7 +246,7 @@ function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number;
       step++;
       const b1c = 1 - 0.9 ** step;
       const b2c = 1 - 0.999 ** step;
-      params.forEach((p, pi) => {
+      if (!opts.alphaOnly) params.forEach((p, pi) => {
         const g = grads[pi];
         for (let k = 0; k < p.length; k++) {
           const gk = g[k] / bs + opts.l2 * p[k];
@@ -236,6 +259,10 @@ function fit(d: Dataset, prev: ValueModelWeights | null, opts: { hidden: number;
       mb2 = 0.9 * mb2 + 0.1 * gk;
       vb2 = 0.999 * vb2 + 0.001 * gk * gk;
       m.b2 -= (opts.lr * (mb2 / b1c)) / (Math.sqrt(vb2 / b2c) + 1e-8);
+      const gak = ga / bs;
+      ma = 0.9 * ma + 0.1 * gak;
+      va = 0.999 * va + 0.001 * gak * gak;
+      m.alpha! -= (opts.lr * (ma / b1c)) / (Math.sqrt(va / b2c) + 1e-8);
     }
   }
   return { model: m, trainLoss: loss(trainIdx.slice(0, 20000)), valLoss: loss(valIdx), nTrain: trainIdx.length, nVal: valIdx.length };
@@ -264,6 +291,12 @@ async function main() {
     appendFileSync(`${out}/log.jsonl`, line + '\n');
   };
   const evalSeeds = Array.from({ length: evalGames }, (_, i) => 9_000_000 + i);
+  if (args.evalModel) {
+    const model = JSON.parse(readFileSync(args.evalModel, 'utf8'));
+    const ev = evalStats(await runPool({ kind: 'eval', model, hardShare: 0, epsilon: 0, sampleProb: 0 }, evalSeeds, threads));
+    log({ evalModel: args.evalModel, evalVsHard: ev });
+    return;
+  }
 
   let best: ValueModelWeights | null = existsSync(`${out}/best.json`) ? JSON.parse(readFileSync(`${out}/best.json`, 'utf8')) : null;
   let bestRate = best ? +(args.bestRate ?? 0) : 0.25;
@@ -274,15 +307,19 @@ async function main() {
   for (let r = startRound; r < startRound + rounds && Date.now() < deadline; r++) {
     const t0 = Date.now();
     const seeds = Array.from({ length: games }, (_, i) => (r + 1) * 1_000_000 + i);
-    const sp = await runPool(
-      { kind: 'selfplay', model: best, hardShare: best ? 0.25 : 1, epsilon: 0.03, sampleProb: 0.06 },
-      seeds,
-      threads,
-    );
-    history.push(toDataset(sp));
+    const cache = args.dataDir && !current ? `${args.dataDir}/hard-${r}-${games}.bin` : null;
+    let sp: GameResult[] = [];
+    if (cache && existsSync(cache)) history.push(loadDataset(cache));
+    else {
+      sp = await runPool({ kind: 'selfplay', model: current, hardShare: current ? 0.25 : 1, epsilon: 0.02, sampleProb: 0.06 }, seeds, threads);
+      const ds = toDataset(sp);
+      if (cache) saveDataset(cache, ds);
+      history.push(ds);
+    }
     if (history.length > 4) history.shift();
     const t1 = Date.now();
-    const f = fit(concat(history), current, { hidden, epochs: 4, lr: 2e-3, l2: 1e-5, seed: r });
+    const f = fit(concat(history), current, { hidden, epochs: +(args.epochs ?? 4), lr: +(args.lr ?? 2e-3), l2: +(args.l2 ?? 1e-3), seed: r, alphaOnly: args.alphaOnly === '1' });
+    log({ round: r, alpha: f.model.alpha, trainLoss: f.trainLoss, valLoss: f.valLoss });
     const t2 = Date.now();
     writeFileSync(`${out}/round-${r}.json`, JSON.stringify(f.model));
     const ev = evalStats(await runPool({ kind: 'eval', model: f.model, hardShare: 0, epsilon: 0, sampleProb: 0 }, evalSeeds, threads));
@@ -296,9 +333,9 @@ async function main() {
     current = f.model;
     log({
       round: r,
-      selfplayGames: sp.length,
+      selfplayGames: sp.length, cached: sp.length === 0,
       selfplayUnfinished: sp.filter((g) => g.winner === null).length,
-      avgTurns: sp.reduce((a, g) => a + g.turns, 0) / sp.length,
+      avgTurns: sp.length ? sp.reduce((a, g) => a + g.turns, 0) / sp.length : null,
       samples: f.nTrain + f.nVal,
       trainLoss: +f.trainLoss.toFixed(4),
       valLoss: +f.valLoss.toFixed(4),

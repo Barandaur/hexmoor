@@ -7,6 +7,66 @@ import { type Action, type GameState, type PlayerId, type Resource, RESOURCES, b
  * Shared by the hard bot and the post-game move review so "best move" means the same thing in both.
  */
 export const VP_POINTS = 100;
+
+export const DEFAULT_EVAL_PARAMS = {
+  rollsPerVp: 7,
+  cprPerRoll: 10,
+  cprMin: 120,
+  cprMax: 600,
+  cardPoints: 7,
+  earlyVp: 5,
+  woodBrickEarly: 1.15,
+  woodBrickLate: 0.85,
+  wool: 0.85,
+  grainEarly: 1.0,
+  grainLate: 1.15,
+  oreEarly: 0.95,
+  oreLate: 1.2,
+  spotDiversity: 4,
+  spotPortGeneric: 5,
+  spotPortSpecific: 7,
+  prodKinds: 9,
+  near1: 0.45,
+  near2: 0.15,
+  far1: 0.2,
+  far2: 0.06,
+  overDiscard: 5,
+  overDiscardHalf: 4,
+  canCity: 14,
+  canSettlement: 12,
+  canDev: 4,
+  knight: 24,
+  roadBuilding: 26,
+  yearOfPlenty: 30,
+  monopoly: 28,
+  armyGap1: 25,
+  armyGap2: 10,
+  playedKnight: 4,
+  roadPerLen: 2,
+  roadGap1: 25,
+  roadGap2: 10,
+  portGeneric: 8,
+  portSpecificBase: 4,
+  portSpecificYield: 120,
+  worstOpp: 0.35,
+  avgOpp: 0.1,
+  oppDevVp: 0.08,
+};
+export type EvalParams = typeof DEFAULT_EVAL_PARAMS;
+
+let P: EvalParams = DEFAULT_EVAL_PARAMS;
+
+/** Evaluation reads module-level parameters; bots with their own parameters swap them in for the duration of a decision. */
+export function withEvalParams<T>(params: EvalParams | undefined, fn: () => T): T {
+  if (!params) return fn();
+  const prev = P;
+  P = params;
+  try {
+    return fn();
+  } finally {
+    P = prev;
+  }
+}
 /**
  * Value of one expected card per roll. It scales with how long the game should still last
  * (about 7 rolls per VP the leader still needs), so early production is worth more than late production.
@@ -14,10 +74,9 @@ export const VP_POINTS = 100;
 export function cardPerRollPoints(s: GameState): number {
   let leader = 0;
   for (const p of s.players) leader = Math.max(leader, publicVP(s, p.id));
-  const remainingRolls = 7 * Math.max(1, s.config.vpToWin - leader);
-  return Math.min(600, Math.max(120, 10 * remainingRolls));
+  const remainingRolls = P.rollsPerVp * Math.max(1, s.config.vpToWin - leader);
+  return Math.min(P.cprMax, Math.max(P.cprMin, P.cprPerRoll * remainingRolls));
 }
-const CARD_POINTS = 7;
 
 function scarcity(s: GameState): Record<Resource, number> {
   const pips: Record<Resource, number> = { wood: 0, brick: 0, wool: 0, grain: 0, ore: 0 };
@@ -41,13 +100,13 @@ function scarcityOf(s: GameState) {
 export function resourceWeights(s: GameState, p: PlayerId): Record<Resource, number> {
   const sc = scarcityOf(s);
   const vp = publicVP(s, p);
-  const early = vp < 5;
+  const early = vp < P.earlyVp;
   const base: Record<Resource, number> = {
-    wood: early ? 1.15 : 0.85,
-    brick: early ? 1.15 : 0.85,
-    wool: 0.85,
-    grain: early ? 1.0 : 1.15,
-    ore: early ? 0.95 : 1.2,
+    wood: early ? P.woodBrickEarly : P.woodBrickLate,
+    brick: early ? P.woodBrickEarly : P.woodBrickLate,
+    wool: P.wool,
+    grain: early ? P.grainEarly : P.grainLate,
+    ore: early ? P.oreEarly : P.oreLate,
   };
   for (const r of RESOURCES) base[r] *= sc[r];
   return base;
@@ -81,8 +140,8 @@ export function spotValue(s: GameState, v: number, p: PlayerId): number {
     val += (PIPS[h.token] / 36) * w[h.terrain] * cardPerRollPoints(s);
     seen.add(h.terrain);
   }
-  val += seen.size * 4;
-  if (s.board.vertices[v].port) val += s.board.vertices[v].port === 'generic' ? 5 : 7;
+  val += seen.size * P.spotDiversity;
+  if (s.board.vertices[v].port) val += s.board.vertices[v].port === 'generic' ? P.spotPortGeneric : P.spotPortSpecific;
   return val;
 }
 
@@ -96,7 +155,7 @@ export function productionScore(s: GameState, p: PlayerId): number {
     score += y[r] * w[r] * k;
     if (y[r] > 0) kinds++;
   }
-  return score + kinds * 9;
+  return score + kinds * P.prodKinds;
 }
 
 export function expansionScore(s: GameState, p: PlayerId): number {
@@ -124,20 +183,20 @@ export function expansionScore(s: GameState, p: PlayerId): number {
   }
   near.sort((a, b) => b - a);
   far.sort((a, b) => b - a);
-  const nearScore = (near[0] ?? 0) * 0.45 + (near[1] ?? 0) * 0.15;
-  const farScore = (far[0] ?? 0) * 0.2 + (far[1] ?? 0) * 0.06;
+  const nearScore = (near[0] ?? 0) * P.near1 + (near[1] ?? 0) * P.near2;
+  const farScore = (far[0] ?? 0) * P.far1 + (far[1] ?? 0) * P.far2;
   return nearScore + farScore;
 }
 
 export function handScore(s: GameState, p: PlayerId): number {
   const me = s.players[p];
   const n = bagTotal(me.hand);
-  let score = n * CARD_POINTS;
-  if (n > s.config.discardLimit) score -= (n - s.config.discardLimit) * 5 + Math.floor(n / 2) * 4;
+  let score = n * P.cardPoints;
+  if (n > s.config.discardLimit) score -= (n - s.config.discardLimit) * P.overDiscard + Math.floor(n / 2) * P.overDiscardHalf;
   const c = s.config.costs;
-  if (me.piecesLeft.city > 0 && hasBag(me.hand, c.city)) score += 14;
-  if (me.piecesLeft.settlement > 0 && hasBag(me.hand, c.settlement)) score += 12;
-  if (hasBag(me.hand, c.dev) && s.devDeck.length) score += 4;
+  if (me.piecesLeft.city > 0 && hasBag(me.hand, c.city)) score += P.canCity;
+  if (me.piecesLeft.settlement > 0 && hasBag(me.hand, c.settlement)) score += P.canSettlement;
+  if (hasBag(me.hand, c.dev) && s.devDeck.length) score += P.canDev;
   return score;
 }
 
@@ -145,29 +204,29 @@ export function devScore(s: GameState, p: PlayerId): number {
   const me = s.players[p];
   let score = 0;
   for (const d of me.devCards) {
-    if (d.card === 'knight') score += 24;
-    else if (d.card === 'roadBuilding') score += 26;
-    else if (d.card === 'yearOfPlenty') score += 30;
-    else if (d.card === 'monopoly') score += 28;
+    if (d.card === 'knight') score += P.knight;
+    else if (d.card === 'roadBuilding') score += P.roadBuilding;
+    else if (d.card === 'yearOfPlenty') score += P.yearOfPlenty;
+    else if (d.card === 'monopoly') score += P.monopoly;
   }
   const owner = s.largestArmyOwner;
   if (owner !== p) {
     const target = owner === null ? s.config.largestArmyMin : s.players[owner].playedKnights + 1;
     const gap = target - me.playedKnights;
-    if (gap <= 1) score += 25;
-    else if (gap === 2) score += 10;
+    if (gap <= 1) score += P.armyGap1;
+    else if (gap === 2) score += P.armyGap2;
   }
-  score += me.playedKnights * 4;
+  score += me.playedKnights * P.playedKnight;
   return score;
 }
 
 export function roadScore(s: GameState, p: PlayerId): number {
   const len = longestRoadLength(s, p);
-  if (s.longestRoadOwner === p) return len * 2;
+  if (s.longestRoadOwner === p) return len * P.roadPerLen;
   const owner = s.longestRoadOwner;
   const target = owner === null ? s.config.longestRoadMin : longestRoadLength(s, owner) + 1;
   const gap = target - len;
-  return len * 2 + (gap <= 1 ? 25 : gap === 2 ? 10 : 0);
+  return len * P.roadPerLen + (gap <= 1 ? P.roadGap1 : gap === 2 ? P.roadGap2 : 0);
 }
 
 export function portScore(s: GameState, p: PlayerId): number {
@@ -177,14 +236,14 @@ export function portScore(s: GameState, p: PlayerId): number {
     if (s.buildings[vid].owner !== p) continue;
     const port = s.board.vertices[+vid].port;
     if (!port) continue;
-    score += port === 'generic' ? 8 : 4 + y[port] * 120;
+    score += port === 'generic' ? P.portGeneric : P.portSpecificBase + y[port] * P.portSpecificYield;
   }
   return score;
 }
 
 /** Score of a player's own position, ignoring opponents. */
 export function ownScore(s: GameState, p: PlayerId, forSelf = true): number {
-  const vp = forSelf ? totalVP(s, p) : publicVP(s, p) + 0.4 * s.players[p].devCards.length * 0.2;
+  const vp = forSelf ? totalVP(s, p) : publicVP(s, p) + P.oppDevVp * s.players[p].devCards.length;
   if (vp >= s.config.vpToWin) return 100000;
   return (
     vp * VP_POINTS +
@@ -209,7 +268,7 @@ export function evaluate(s: GameState, p: PlayerId): number {
     sum += v;
     worst = Math.max(worst, v);
   }
-  return mine - 0.35 * worst - 0.1 * (sum / Math.max(1, s.players.length - 1));
+  return mine - P.worstOpp * worst - P.avgOpp * (sum / Math.max(1, s.players.length - 1));
 }
 
 /**
