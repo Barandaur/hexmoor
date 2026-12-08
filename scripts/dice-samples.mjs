@@ -6,7 +6,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.goto('http://127.0.0.1:5174/');
 await page.waitForFunction(() => '__renderDice' in window);
-const ids = ['wood', 'felt', 'cup', 'stone', 'glass', 'bone', 'metal', 'tray', 'snap', 'arcane'];
+const ids = ['felt', 'wood', 'bone', 'tray', 'arcane'];
 for (const [i, id] of ids.entries()) {
   const r = await page.evaluate((x) => window.__renderDice(x), id);
   const pcm = Int16Array.from(r.pcm);

@@ -124,16 +124,11 @@ export interface DiceSound {
 const WOOD: DiceMaterial = { click: 0.5, clickDur: 0.012, clickFreq: 3500, modes: [[1, 0.55, 0.05], [1.73, 0.3, 0.035], [0.22, 0.6, 0.07]] };
 
 export const DICE_SOUNDS: Record<string, DiceSound> = {
-  wood: { label: '1 · Wooden table', dice: 2, land: 0.42, pitch: 900, bounces: 6, gap: 0.13, gapDecay: 0.62, ampDecay: 0.55, material: WOOD, shake: { count: 7, spacing: 0.034, freq: 2600, amp: 0.12 }, rollDur: 0.18, rollAmp: 0.05, rollFreq: 1400 },
-  felt: { label: '2 · Felt mat (soft)', dice: 2, land: 0.4, pitch: 520, bounces: 3, gap: 0.1, gapDecay: 0.5, ampDecay: 0.4, material: { click: 0.12, clickDur: 0.01, clickFreq: 1800, modes: [[1, 0.25, 0.03], [0.3, 0.5, 0.06]], thud: 0.35 }, shake: { count: 6, spacing: 0.04, freq: 1800, amp: 0.08 }, rollDur: 0.12, rollAmp: 0.03, rollFreq: 700 },
-  cup: { label: '3 · Dice cup shake & slam', dice: 2, land: 0.75, pitch: 950, bounces: 4, gap: 0.09, gapDecay: 0.6, ampDecay: 0.5, material: WOOD, shake: { count: 18, spacing: 0.032, freq: 2000, amp: 0.16 }, slam: 0.7, rollDur: 0.14, rollAmp: 0.04, rollFreq: 1300 },
-  stone: { label: '4 · Stone table (clacky)', dice: 2, land: 0.4, pitch: 1500, bounces: 6, gap: 0.12, gapDecay: 0.6, ampDecay: 0.55, material: { click: 0.7, clickDur: 0.008, clickFreq: 5000, modes: [[1, 0.45, 0.06], [2.3, 0.25, 0.05], [3.9, 0.12, 0.04]] }, shake: { count: 7, spacing: 0.033, freq: 3200, amp: 0.12 }, rollDur: 0.2, rollAmp: 0.05, rollFreq: 2600 },
-  glass: { label: '5 · Glass tabletop (ringing)', dice: 2, land: 0.4, pitch: 2300, bounces: 5, gap: 0.12, gapDecay: 0.62, ampDecay: 0.55, material: { click: 0.4, clickDur: 0.006, clickFreq: 6000, modes: [[1, 0.35, 0.35], [2.76, 0.18, 0.25], [5.4, 0.08, 0.15]] } , shake: { count: 6, spacing: 0.035, freq: 3800, amp: 0.1 } },
-  bone: { label: '6 · Bone dice from the hand', dice: 2, land: 0.22, pitch: 1200, bounces: 4, gap: 0.09, gapDecay: 0.55, ampDecay: 0.45, material: { click: 0.6, clickDur: 0.007, clickFreq: 4200, modes: [[1, 0.3, 0.025], [1.9, 0.15, 0.02]] }, shake: { count: 3, spacing: 0.05, freq: 3000, amp: 0.1 } },
-  metal: { label: '7 · Heavy metal dice', dice: 2, land: 0.42, pitch: 640, bounces: 5, gap: 0.14, gapDecay: 0.6, ampDecay: 0.55, material: { click: 0.35, clickDur: 0.01, clickFreq: 3000, modes: [[1, 0.4, 0.4], [2.4, 0.2, 0.3], [4.1, 0.1, 0.2]], thud: 0.4 }, shake: { count: 7, spacing: 0.04, freq: 2400, amp: 0.13 }, rollDur: 0.22, rollAmp: 0.05, rollFreq: 1600 },
-  tray: { label: '8 · Wooden tray with rim', dice: 2, land: 0.4, pitch: 800, bounces: 6, gap: 0.12, gapDecay: 0.64, ampDecay: 0.58, material: { ...WOOD, thud: 0.3 }, rim: true, shake: { count: 7, spacing: 0.034, freq: 2400, amp: 0.12 }, rollDur: 0.35, rollAmp: 0.07, rollFreq: 600 },
-  snap: { label: '9 · Quick snap (minimal)', dice: 2, land: 0.05, pitch: 1100, bounces: 2, gap: 0.07, gapDecay: 0.5, ampDecay: 0.4, material: WOOD },
-  arcane: { label: '10 · Arcane (whoosh + chime)', dice: 2, land: 0.45, pitch: 1000, bounces: 3, gap: 0.12, gapDecay: 0.6, ampDecay: 0.5, material: { click: 0.25, clickDur: 0.01, clickFreq: 4000, modes: [[1, 0.3, 0.12], [2.01, 0.15, 0.1]] }, whoosh: 0.25, chime: 0.12 },
+  felt: { label: 'Felt mat (soft)', dice: 2, land: 0.4, pitch: 520, bounces: 3, gap: 0.1, gapDecay: 0.5, ampDecay: 0.4, material: { click: 0.12, clickDur: 0.01, clickFreq: 1800, modes: [[1, 0.25, 0.03], [0.3, 0.5, 0.06]], thud: 0.35 }, shake: { count: 6, spacing: 0.04, freq: 1800, amp: 0.08 }, rollDur: 0.12, rollAmp: 0.03, rollFreq: 700 },
+  wood: { label: 'Wooden table', dice: 2, land: 0.42, pitch: 900, bounces: 6, gap: 0.13, gapDecay: 0.62, ampDecay: 0.55, material: WOOD, shake: { count: 7, spacing: 0.034, freq: 2600, amp: 0.12 }, rollDur: 0.18, rollAmp: 0.05, rollFreq: 1400 },
+  bone: { label: 'Bone dice from the hand', dice: 2, land: 0.22, pitch: 1200, bounces: 4, gap: 0.09, gapDecay: 0.55, ampDecay: 0.45, material: { click: 0.6, clickDur: 0.007, clickFreq: 4200, modes: [[1, 0.3, 0.025], [1.9, 0.15, 0.02]] }, shake: { count: 3, spacing: 0.05, freq: 3000, amp: 0.1 } },
+  tray: { label: 'Wooden tray with rim', dice: 2, land: 0.4, pitch: 800, bounces: 6, gap: 0.12, gapDecay: 0.64, ampDecay: 0.58, material: { ...WOOD, thud: 0.3 }, rim: true, shake: { count: 7, spacing: 0.034, freq: 2400, amp: 0.12 }, rollDur: 0.35, rollAmp: 0.07, rollFreq: 600 },
+  arcane: { label: 'Arcane (whoosh + chime)', dice: 2, land: 0.45, pitch: 1000, bounces: 3, gap: 0.12, gapDecay: 0.6, ampDecay: 0.5, material: { click: 0.25, clickDur: 0.01, clickFreq: 4000, modes: [[1, 0.3, 0.12], [2.01, 0.15, 0.1]] }, whoosh: 0.25, chime: 0.12 },
 };
 
 export class MusicEngine {
@@ -465,10 +460,10 @@ export class MusicEngine {
     if (m.thud) this.tone(t, 140, m.thud * amp, 0.08, 'sine', 0.7);
   }
 
-  diceStyle = 'wood';
+  diceStyle = 'felt';
 
   diceRoll(t: number, id = this.diceStyle) {
-    const v = DICE_SOUNDS[id] ?? DICE_SOUNDS.wood;
+    const v = DICE_SOUNDS[id] ?? DICE_SOUNDS.felt;
     const rnd = Math.random;
     if (v.shake) {
       for (let i = 0; i < v.shake.count; i++) {

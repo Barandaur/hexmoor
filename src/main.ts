@@ -37,9 +37,10 @@ const settings: Settings = {
   music: true,
   sfx: true,
   musicStyle: '',
-  diceSound: 'wood',
+  diceSound: 'felt',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
+if (!(settings.diceSound in DICE_SOUNDS) || !localStorage.getItem('hexmoor.dicePicked')) settings.diceSound = 'felt';
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 const theme = (): Theme => THEMES.find((t) => t.id === settings.themeId) ?? THEMES[0];
 
@@ -252,6 +253,7 @@ function home() {
               { class: 'row' },
               select(settings.diceSound, Object.entries(DICE_SOUNDS).map(([id, d]): [string, string] => [id, d.label]), (v) => {
                 settings.diceSound = v;
+                localStorage.setItem('hexmoor.dicePicked', '1');
                 saveSettings();
                 ensureEngine()?.previewDice(v);
               }),
