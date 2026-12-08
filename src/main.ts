@@ -33,6 +33,7 @@ interface Settings {
   /** '' = the theme's own style. */
   musicStyle: string;
   diceSound: string;
+  musicVolume: number;
 }
 const settings: Settings = {
   name: 'You',
@@ -42,6 +43,7 @@ const settings: Settings = {
   music: true,
   sfx: true,
   musicStyle: '',
+  musicVolume: 0.6,
   diceSound: 'felt',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
@@ -64,6 +66,7 @@ function applyTheme(t: Theme) {
 // Browsers only allow audio after a user gesture, so the engine is created lazily on the first click.
 let engine: MusicEngine | null = null;
 const playlist = new PlaylistPlayer();
+queueMicrotask(() => (playlist.volume = settings.musicVolume));
 let ownUrls: string[] = [];
 let music: HTMLAudioElement | null = null;
 let gestureSeen = false;
@@ -73,6 +76,7 @@ function ensureEngine(): MusicEngine | null {
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return null;
     engine = new MusicEngine(new Ctx());
+    engine.setMusicVolume((0.7 * settings.musicVolume) / 0.6);
   }
   engine.diceStyle = settings.diceSound;
   if (engine.ctx instanceof AudioContext && engine.ctx.state === 'suspended') void engine.ctx.resume();
@@ -87,6 +91,16 @@ const audio = {
   },
   setIntensity(n: number) {
     if (engine) engine.intensity = n;
+  },
+  get musicVolume() {
+    return settings.musicVolume;
+  },
+  setMusicVolume(v: number) {
+    settings.musicVolume = v;
+    saveSettings();
+    playlist.setVolume(v);
+    engine?.setMusicVolume((0.7 * v) / 0.6);
+    if (music) music.volume = v;
   },
   get musicOn() {
     return settings.music;
@@ -138,6 +152,7 @@ const audio = {
       music?.pause();
       music = new Audio(choice);
       music.loop = true;
+      music.volume = settings.musicVolume;
     }
     void music.play().catch(() => {});
   },
@@ -242,6 +257,12 @@ function hashSeed(s: string): number {
 
 let ownTracks: OwnTrack[] = [];
 let ownCount = 0;
+function volumeSlider() {
+  const el = h('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round(settings.musicVolume * 100), class: 'slider', 'aria-label': 'Music volume' }) as HTMLInputElement;
+  el.addEventListener('input', () => audio.setMusicVolume(+el.value / 100));
+  return el;
+}
+
 function home() {
   applyTheme(theme());
   audio.syncMusic();
@@ -321,6 +342,7 @@ function home() {
             ownInput,
             ...ownTracks.map((tr) => h('div', { class: 'row muted' }, `📁 ${tr.name}`, h('button', { class: 'link', type: 'button', onclick: () => void removeOwnTrack(tr.id).then(home) }, 'remove'))),
           ),
+          h('label', {}, 'Music volume', volumeSlider()),
           h('label', { class: 'row' }, sfxBox, 'Sound effects'),
           h(
             'label',

@@ -46,6 +46,11 @@ export class PlaylistPlayer {
     }, 50);
   }
 
+  setVolume(v: number) {
+    this.volume = v;
+    if (this.el) this.fade(v);
+  }
+
   stop() {
     clearInterval(this.fadeTimer);
     this.el?.pause();

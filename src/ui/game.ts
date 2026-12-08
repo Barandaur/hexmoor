@@ -1,9 +1,9 @@
 import type { Bot } from '../bots/types';
-import { actor, applyAction, createGame, IllegalAction, legalActions, longestRoadLength, publicVP, totalVP, tradeRate } from '../engine/game';
-import { replayValidPrefix, type GameRecord } from '../engine/record';
+import { actor, applyAction, cloneState, createGame, IllegalAction, legalActions, longestRoadLength, publicVP, totalVP, tradeRate } from '../engine/game';
+import { replayRecord, type GameRecord } from '../engine/record';
 import { type Action, type GameEvent, type GameState, type Resource, type ResourceBag, RESOURCES, bagTotal, emptyBag } from '../engine/types';
 import type { Theme } from '../themes/theme';
-import { saveInProgress } from '../store/history';
+import { backupSave, saveInProgress } from '../store/history';
 import { renderBoard, type BoardTargets } from './board';
 import { clear, h } from './dom';
 import { DiceOverlay } from './dice';
@@ -30,6 +30,8 @@ export interface GameScreenOptions {
     setIntensity: (n: number) => void;
     toggleMusic: () => void;
     readonly musicOn: boolean;
+    readonly musicVolume: number;
+    setMusicVolume: (v: number) => void;
   };
 }
 
@@ -63,13 +65,26 @@ export class GameScreen {
 
   constructor(private root: HTMLElement, private o: GameScreenOptions) {
     // Rebuild from the record so a resumed game is identical to the original.
-    const { steps, dropped } = replayValidPrefix(o.record);
-    if (dropped) {
-      o.record.actions.length = steps.length;
-      this.toast = `This save came from an older version: restored the first ${steps.length} moves and dropped the last ${dropped}.`;
+    const { steps, complete } = replayRecord(o.record);
+    const snap = o.record.snapshot;
+    if (snap && snap.index === o.record.actions.length) {
+      this.state = cloneState(snap.state);
+      const replayed = steps[steps.length - 1]?.after;
+      if (!complete || !replayed || replayed.rng !== snap.state.rng || replayed.turn !== snap.state.turn) {
+        o.record.checkpoints = [...(o.record.checkpoints ?? []).filter((c) => c.index !== snap.index), { index: snap.index, state: cloneState(snap.state) }];
+      }
+    } else if (complete) {
+      this.state = steps.length ? steps[steps.length - 1].after : replayInitial(o.record);
+    } else {
+      backupSave(o.record);
+      const total = o.record.actions.length;
+      const known = steps.filter((st) => !st.unknown).length;
+      o.record.actions.length = known;
+      this.state = known ? steps[known - 1].after : replayInitial(o.record);
+      this.toast = `This save couldn't be fully rebuilt: continuing from move ${known} of ${total}. The full original is kept as a backup.`;
     }
-    this.state = steps.length ? steps[steps.length - 1].after : replayInitial(o.record);
     for (const st of steps) {
+      if (st.unknown) continue;
       this.log.push(...formatEvents(st.after, st.events, o.theme));
       const rr = rollRecord(st.events);
       if (rr) this.rolls.push(rr);
@@ -131,7 +146,7 @@ export class GameScreen {
         if (ev.type === 'won') this.o.audio.sfx('win');
       }
       this.toast = '';
-      if (!this.spectating) saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record);
+      if (!this.spectating) saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record, this.state);
     } catch (e) {
       if (e instanceof IllegalAction) this.toast = e.message;
       else throw e;
@@ -260,6 +275,7 @@ export class GameScreen {
           { class: 'row-links' },
           h('button', { class: 'link quit', onclick: () => (this.spectating || confirm('Leave this game? It is saved and you can resume it.')) && this.o.onQuit() }, 'Menu'),
           h('button', { class: 'link', onclick: () => (this.o.audio.toggleMusic(), this.render()) }, this.o.audio.musicOn ? '🔊 Music on' : '🔇 Music off'),
+          this.volumeSlider(),
           h('button', { class: `link${this.showInfo ? ' on' : ''}`, onclick: () => ((this.showInfo = !this.showInfo), this.render()) }, this.showInfo ? '📊 Hide info' : '📊 Info'),
         ),
         this.spectating
@@ -274,6 +290,12 @@ export class GameScreen {
     );
     const modal = this.spectating ? null : this.modal(legal);
     this.modalHost.replaceChildren(...(modal ? [modal] : []));
+  }
+
+  private volumeSlider() {
+    const el = h('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round(this.o.audio.musicVolume * 100), class: 'vol', 'aria-label': 'Music volume', 'data-tip': 'Music volume' }) as HTMLInputElement;
+    el.addEventListener('input', () => this.o.audio.setMusicVolume(+el.value / 100));
+    return el;
   }
 
   private spectatorControls() {

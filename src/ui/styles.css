@@ -201,3 +201,5 @@ button[data-tip] { cursor:pointer; }
 .insight-panel .chart-fig { margin:6px 0 0; }
 .toggle { background:#0b1a24; color:var(--muted); border:1px solid #35627a; border-radius:999px; padding:.3em .8em; font-size:.85em; cursor:pointer; }
 .toggle.on { background:#2f6b4f; color:#fff; border-color:#3ddc84; }
+.vol { width:90px; accent-color:var(--accent); }
+.row-links { align-items:center; flex-wrap:wrap; }

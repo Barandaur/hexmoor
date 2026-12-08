@@ -1,4 +1,5 @@
 import type { GameRecord } from '../engine/record';
+import type { GameState } from '../engine/types';
 import type { MistakeCategory, ReviewSummary } from '../analysis/review';
 
 /** What we keep per finished game for long-term learning. Full records are kept too, for replays. */
@@ -66,9 +67,19 @@ export function loadRecord(id: string): GameRecord | null {
   return raw ? (JSON.parse(raw) as GameRecord) : null;
 }
 
-export function saveInProgress(rec: GameRecord | null) {
-  if (rec) db().setItem(SAVED_GAME_KEY, JSON.stringify(rec));
-  else db().removeItem(SAVED_GAME_KEY);
+export function saveInProgress(rec: GameRecord | null, state?: GameState) {
+  if (!rec) return db().removeItem(SAVED_GAME_KEY);
+  if (state) rec.snapshot = { index: rec.actions.length, state };
+  db().setItem(SAVED_GAME_KEY, JSON.stringify(rec));
+}
+
+/** Keeps an untouched copy of a save before anything is dropped from it. */
+export function backupSave(rec: GameRecord) {
+  try {
+    db().setItem(`hexmoor.backup.v1.${rec.id}.${Date.now()}`, JSON.stringify(rec));
+  } catch {
+    /* storage full: nothing else we can do */
+  }
 }
 
 export function loadInProgress(): GameRecord | null {

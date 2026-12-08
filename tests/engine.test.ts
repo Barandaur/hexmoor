@@ -248,3 +248,32 @@ describe('public trades', () => {
     expect(st.pendingTrade).toBeNull();
   });
 });
+
+describe('save compatibility', async () => {
+  const { replayRecord, newRecord } = await import('../src/engine/record');
+
+  function recordToMain() {
+    const bots = [new HardBot(), new HardBot(), new HardBot(), new HardBot()];
+    const rec = newRecord(33, players, STANDARD_RULES);
+    let st = createGame(33, players);
+    while (st.phase !== 'main') {
+      const p = legalActions(st)[0].player;
+      const a = bots[p].chooseAction(st, p);
+      rec.actions.push(a);
+      st = applyAction(st, a).state;
+    }
+    return { rec, st };
+  }
+
+  it('jumps over unreplayable moves to a checkpoint and resumes exactly from the snapshot', () => {
+    const { rec, st } = recordToMain();
+    const me = st.current;
+    rec.actions.push({ type: 'buildCity', player: me, vertex: 0 });
+    rec.checkpoints = [{ index: rec.actions.length, state: st }];
+    rec.actions.push({ type: 'endTurn', player: me });
+    const r = replayRecord(rec);
+    expect(r.complete).toBe(true);
+    expect(r.unknown).toBe(1);
+    expect(r.steps[r.steps.length - 1].after.current).toBe((me + 1) % 4);
+  });
+});
