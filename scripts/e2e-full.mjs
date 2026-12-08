@@ -12,7 +12,7 @@ await page.goto('http://127.0.0.1:5174/');
 await page.click('text=New game');
 let moves = 0;
 for (let i = 0; i < 4000; i++) {
-  if (await page.locator('.post').count()) break;
+  if (await page.locator('.post').count() || await page.locator('button:has-text("📊 Report")').count()) break;
   await page.waitForTimeout(15);
   const status = (await page.locator('.status').textContent().catch(() => '')) ?? '';
   if (status.includes('thinking')) continue;
@@ -31,6 +31,8 @@ for (let i = 0; i < 4000; i++) {
   if (await clickFirst('.controls button:has-text("Roll")')) continue;
   if (await clickFirst('.controls button:has-text("End turn")')) continue;
 }
+await page.waitForSelector('button:has-text("📊 Report")', { timeout: 120000 });
+await page.click('button:has-text("📊 Report")');
 await page.waitForSelector('.post', { timeout: 30000 });
 await page.waitForFunction(() => !document.body.innerText.includes('Analysing'), null, { timeout: 120000 });
 const acc = await page.locator('.hero').first().textContent();

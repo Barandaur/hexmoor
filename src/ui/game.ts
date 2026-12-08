@@ -159,7 +159,6 @@ export class GameScreen {
   private schedule() {
     if (this.destroyed) return;
     if (this.state.phase === 'gameOver') {
-      this.timer = window.setTimeout(() => this.o.onFinish(this.o.record), 1200);
       return;
     }
     const p = actor(this.state);
@@ -262,7 +261,7 @@ export class GameScreen {
           'div',
           { class: 'topbar' },
           h('div', { class: 'status' }, this.statusText()),
-          h('button', { class: 'btn sm', 'data-tip': this.spectating ? 'Back to the menu' : 'Your game is saved after every move. This returns to the menu; use Resume game there to continue.', onclick: () => this.o.onQuit() }, this.spectating ? '⏏ Menu' : '💾 Save & menu'),
+          h('button', { class: 'btn sm', 'data-tip': this.spectating ? 'Back to the menu' : 'Your game is saved after every move. This returns to the menu; use Resume game there to continue.', onclick: () => (this.state.phase === 'gameOver' ? this.o.onFinish(this.o.record) : this.o.onQuit()) }, this.state.phase === 'gameOver' ? '📊 Report' : this.spectating ? '⏏ Menu' : '💾 Save & menu'),
         ),
         this.toast ? h('div', { class: 'toast' }, this.toast) : null,
         this.spectating ? this.spectatorControls() : null,

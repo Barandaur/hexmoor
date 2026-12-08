@@ -210,8 +210,8 @@ export class PostGameScreen {
     );
     const yourNums = me.numbers.length
       ? barChart(
-          'Your numbers: hits while you were on them',
-          me.numbers.map((n) => ({ label: String(n.total), actual: n.rolled, expected: n.expected })),
+          'Your numbers: cards each number paid you vs expected (weighted by how many of your buildings sit on it)',
+          me.numbers.map((n) => ({ label: String(n.total), actual: n.cards, expected: n.expectedCards })),
         )
       : null;
     const luckWord = (pct: number) =>
@@ -238,14 +238,21 @@ export class PostGameScreen {
         h('div', { class: 'award' }, '🍀 Luckiest: ', h('b', {}, this.name(lucky.player)), ` (${lucky.percentile}th pct)`),
         h('div', { class: 'award' }, '🌧 Unluckiest: ', h('b', {}, this.name(unlucky.player)), ` (${unlucky.percentile}th pct)`),
       ),
+      me.fogRolls
+        ? h(
+            'p',
+            {},
+            `☁ The ${t.names.robber} sat on one of your tiles for ${me.fogRolls} rolls. Its number came up ${me.fogHits} time${me.fogHits === 1 ? '' : 's'} (expected ${me.fogExpectedHits.toFixed(1)}), costing you ${me.blockedByRobber} card${me.blockedByRobber === 1 ? '' : 's'}${me.fogHits > me.fogExpectedHits + 0.5 ? ': unlucky' : me.fogHits + 0.5 < me.fogExpectedHits ? ': it mostly sat idle' : ''}.`,
+          )
+        : h('p', { class: 'muted' }, `The ${t.names.robber} never sat on your tiles.`),
       dice,
       yourNums,
       h(
         'table',
         { class: 'tbl' },
-        h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
+        h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} hits / exp.`), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
         ...L.players.map((p) =>
-          h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, `${p.diceLuckCards >= 0 ? '+' : ''}${p.diceLuckCards.toFixed(1)}`), h('td', {}, `${p.percentile}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
+          h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, `${p.diceLuckCards >= 0 ? '+' : ''}${p.diceLuckCards.toFixed(1)}`), h('td', {}, `${p.percentile}`), h('td', {}, `${p.fogHits} / ${p.fogExpectedHits.toFixed(1)}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
         ),
       ),
     );

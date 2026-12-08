@@ -34,7 +34,12 @@ export interface PlayerLuck {
   stoleCount: number;
   discarded: number;
   /** For each number the player was on: times rolled while they were on it vs expected. */
-  numbers: { total: number; rolled: number; expected: number }[];
+  /** Per number you were on: hits vs expected, and cards that number paid vs expected given your stake on it. */
+  numbers: { total: number; rolled: number; expected: number; cards: number; expectedCards: number }[];
+  /** Rolls made while the robber sat on one of your producing tiles, how often its number came up, and the expectation. */
+  fogRolls: number;
+  fogHits: number;
+  fogExpectedHits: number;
 }
 
 export interface LuckReport {
@@ -72,7 +77,10 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
     stolenFrom: 0,
     stole: 0,
     discarded: 0,
-    numbers: new Map<number, { rolled: number; expected: number }>(),
+    numbers: new Map<number, { rolled: number; expected: number; cards: number; expectedCards: number }>(),
+    fogRolls: 0,
+    fogHits: 0,
+    fogExpectedHits: 0,
   }));
 
   rollSteps.forEach((st, idx) => {
@@ -91,11 +99,21 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
         e += pk * c;
         e2 += pk * c * c;
         if (c > 0) {
-          const rec = a.numbers.get(k) ?? { rolled: 0, expected: 0 };
+          const rec = a.numbers.get(k) ?? { rolled: 0, expected: 0, cards: 0, expectedCards: 0 };
           rec.expected += pk;
-          if (roll.total === k) rec.rolled++;
+          rec.expectedCards += pk * c;
+          if (roll.total === k) {
+            rec.rolled++;
+            rec.cards += c;
+          }
           a.numbers.set(k, rec);
         }
+      }
+      const fogHex = st.before.board.hexes[st.before.robberHex];
+      if (fogHex.token && fogHex.vertices.some((v) => st.before.buildings[v]?.owner === a.player)) {
+        a.fogRolls++;
+        a.fogExpectedHits += PIPS[fogHex.token] / 36;
+        if (roll.total === fogHex.token) a.fogHits++;
       }
       const got = st.events
         .filter((ev) => ev.type === 'produced' && ev.player === a.player)
@@ -150,6 +168,9 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
         stolenFrom: a.stolenFrom,
         stoleCount: a.stole,
         discarded: a.discarded,
+        fogRolls: a.fogRolls,
+        fogHits: a.fogHits,
+        fogExpectedHits: a.fogExpectedHits,
         numbers: [...a.numbers.entries()]
           .map(([total, v]) => ({ total, ...v }))
           .sort((x, y) => x.total - y.total),

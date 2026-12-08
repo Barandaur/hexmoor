@@ -21,6 +21,8 @@ const total = await page.locator('.dice-total').textContent();
 await page.click('text=⏸ Pause');
 await page.click('text=Step');
 await page.click('text=⏩ To the end');
+await page.waitForSelector('button:has-text("📊 Report")', { timeout: 120000 });
+await page.click('button:has-text("📊 Report")');
 await page.waitForSelector('.post', { timeout: 120000 });
 await page.waitForFunction(() => !document.body.innerText.includes('Analysing'), null, { timeout: 120000 });
 const pick = await page.locator('.post-head select option').count();
