@@ -1,0 +1,154 @@
+import { PIPS } from '../engine/rng';
+import type { ReplayStep } from '../engine/record';
+import type { GameState, PlayerId } from '../engine/types';
+
+/** Cards `p` would receive if `total` were rolled now (robber respected, bank limits ignored). */
+export function cardsOnRoll(s: GameState, p: PlayerId, total: number): number {
+  let n = 0;
+  for (const h of s.board.hexes) {
+    if (h.token !== total || h.terrain === 'desert' || h.id === s.robberHex) continue;
+    for (const v of h.vertices) {
+      const b = s.buildings[v];
+      if (b && b.owner === p) n += (b.kind === 'city' ? 2 : 1) * s.config.yieldPerTile[h.terrain];
+    }
+  }
+  return n;
+}
+
+export interface PlayerLuck {
+  player: PlayerId;
+  rolls: number;
+  actualCards: number;
+  expectedCards: number;
+  /** actual - expected, in cards. */
+  luckCards: number;
+  /** Same, but early rolls count more because early cards compound. */
+  weightedLuckCards: number;
+  /** z-score of actual vs expected production, and the matching percentile (0..100). */
+  z: number;
+  percentile: number;
+  blockedByRobber: number;
+  stolenFrom: number;
+  stoleCount: number;
+  discarded: number;
+  /** For each number the player was on: times rolled while they were on it vs expected. */
+  numbers: { total: number; rolled: number; expected: number }[];
+}
+
+export interface LuckReport {
+  rollCounts: Record<number, number>;
+  expectedCounts: Record<number, number>;
+  totalRolls: number;
+  /** Chi-square style distance of the dice from fair, and a plain-language verdict. */
+  diceFairness: { chi2: number; verdict: string };
+  players: PlayerLuck[];
+}
+
+function normCdf(z: number): number {
+  // Abramowitz-Stegun approximation.
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989423 * Math.exp((-z * z) / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return z > 0 ? 1 - p : p;
+}
+
+export function luckReport(steps: ReplayStep[]): LuckReport {
+  const rollCounts: Record<number, number> = {};
+  for (let k = 2; k <= 12; k++) rollCounts[k] = 0;
+  const rollSteps = steps.filter((st) => st.action?.type === 'roll');
+  const totalRolls = rollSteps.length;
+  const n = steps[0]?.before.players.length ?? 0;
+  const acc = [...Array(n).keys()].map((p) => ({
+    player: p,
+    actual: 0,
+    expected: 0,
+    variance: 0,
+    weighted: 0,
+    weightSum: 0,
+    blocked: 0,
+    stolenFrom: 0,
+    stole: 0,
+    discarded: 0,
+    numbers: new Map<number, { rolled: number; expected: number }>(),
+  }));
+
+  rollSteps.forEach((st, idx) => {
+    const roll = st.events.find((e) => e.type === 'rolled');
+    if (!roll || roll.type !== 'rolled') return;
+    rollCounts[roll.total]++;
+    // Earlier rolls weigh more: linear decay from 2x at the first roll to ~0 at the last.
+    const w = 2 * (1 - idx / Math.max(1, totalRolls));
+    for (const a of acc) {
+      let e = 0;
+      let e2 = 0;
+      for (let k = 2; k <= 12; k++) {
+        if (k === 7) continue;
+        const c = cardsOnRoll(st.before, a.player, k);
+        const pk = PIPS[k] / 36;
+        e += pk * c;
+        e2 += pk * c * c;
+        if (c > 0) {
+          const rec = a.numbers.get(k) ?? { rolled: 0, expected: 0 };
+          rec.expected += pk;
+          if (roll.total === k) rec.rolled++;
+          a.numbers.set(k, rec);
+        }
+      }
+      const got = st.events
+        .filter((ev) => ev.type === 'produced' && ev.player === a.player)
+        .reduce((s, ev) => s + (ev.type === 'produced' ? ev.amount : 0), 0);
+      a.actual += got;
+      a.expected += e;
+      a.variance += e2 - e * e;
+      a.weighted += w * (got - e);
+      a.weightSum += w;
+    }
+  });
+
+  for (const st of steps) {
+    for (const ev of st.events) {
+      if (ev.type === 'blocked') acc[ev.player].blocked += ev.amount;
+      if (ev.type === 'stole') {
+        acc[ev.victim].stolenFrom++;
+        acc[ev.thief].stole++;
+      }
+      if (ev.type === 'discarded') acc[ev.player].discarded += Object.values(ev.cards).reduce((x, y) => x + y, 0);
+    }
+  }
+
+  const expectedCounts: Record<number, number> = {};
+  let chi2 = 0;
+  for (let k = 2; k <= 12; k++) {
+    expectedCounts[k] = (totalRolls * PIPS[k]) / 36;
+    if (expectedCounts[k] > 0) chi2 += (rollCounts[k] - expectedCounts[k]) ** 2 / expectedCounts[k];
+  }
+  // 10 degrees of freedom: chi2 > 18.3 is the 5% tail.
+  const verdict = chi2 > 23.2 ? 'very streaky dice' : chi2 > 18.3 ? 'unusually streaky dice' : chi2 < 3.9 ? 'suspiciously even dice' : 'normal dice';
+
+  return {
+    rollCounts,
+    expectedCounts,
+    totalRolls,
+    diceFairness: { chi2, verdict },
+    players: acc.map((a) => {
+      const z = a.variance > 0 ? (a.actual - a.expected) / Math.sqrt(a.variance) : 0;
+      return {
+        player: a.player,
+        rolls: totalRolls,
+        actualCards: a.actual,
+        expectedCards: a.expected,
+        luckCards: a.actual - a.expected,
+        weightedLuckCards: a.weightSum > 0 ? (a.weighted / a.weightSum) * totalRolls : 0,
+        z,
+        percentile: Math.round(normCdf(z) * 100),
+        blockedByRobber: a.blocked,
+        stolenFrom: a.stolenFrom,
+        stoleCount: a.stole,
+        discarded: a.discarded,
+        numbers: [...a.numbers.entries()]
+          .map(([total, v]) => ({ total, ...v }))
+          .sort((x, y) => x.total - y.total),
+      };
+    }),
+  };
+}

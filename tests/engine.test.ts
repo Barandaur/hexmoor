@@ -125,3 +125,37 @@ describe('full games', () => {
     expect(state.phase).toBe('gameOver');
   }, 120_000);
 });
+
+describe('analysis', async () => {
+  const { luckReport } = await import('../src/analysis/luck');
+  const { buildingRoi } = await import('../src/analysis/roi');
+  const { reviewGame, summarize } = await import('../src/analysis/review');
+  const bots = [new HardBot(), new HardBot(), new HardBot(), new HardBot()];
+  const { record } = simulate(42, bots);
+  const steps = replay(record);
+
+  it('luck report adds up', () => {
+    const l = luckReport(steps);
+    expect(Object.values(l.rollCounts).reduce((a, b) => a + b, 0)).toBe(l.totalRolls);
+    for (const p of l.players) {
+      expect(p.actualCards).toBeGreaterThan(0);
+      expect(p.percentile).toBeGreaterThanOrEqual(0);
+      expect(p.percentile).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it('ROI covers every settlement and city', () => {
+    const roi = buildingRoi(steps);
+    const s = steps[steps.length - 1].after;
+    const cities = Object.values(s.buildings).filter((b) => b.kind === 'city').length;
+    expect(roi.filter((r) => r.kind === 'city')).toHaveLength(cities);
+    expect(roi.filter((r) => r.setup)).toHaveLength(8);
+  });
+
+  it('reviews a bot game: the bot mostly agrees with itself', () => {
+    const rev = reviewGame(steps, 0);
+    const sum = summarize(rev, 0);
+    expect(rev.length).toBeGreaterThan(20);
+    expect(sum.accuracy).toBeGreaterThan(80);
+  }, 120_000);
+});
