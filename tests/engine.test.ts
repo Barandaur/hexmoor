@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { HardBot } from '../src/bots/hard';
+import { BIG_ISLAND_RULES, STANDARD_RULES, validateRules } from '../src/engine/config';
+import {
+  applyAction,
+  createGame,
+  IllegalAction,
+  legalActions,
+  longestRoadLength,
+  totalVP,
+} from '../src/engine/game';
+import { finalState, replay } from '../src/engine/record';
+import { simulate } from '../src/engine/simulate';
+import { RESOURCES, type GameState } from '../src/engine/types';
+
+const players = [0, 1, 2, 3].map((i) => ({ name: `P${i}`, isBot: true }));
+
+function conservation(s: GameState) {
+  for (const r of RESOURCES) {
+    const held = s.players.reduce((n, p) => n + p.hand[r], 0);
+    expect(held + s.bank[r]).toBe(s.config.bankPerResource);
+  }
+}
+
+describe('board', () => {
+  it('standard board has 19 hexes, 54 vertices, 72 edges, 9 ports', () => {
+    const s = createGame(1, players);
+    expect(s.board.hexes).toHaveLength(19);
+    expect(s.board.vertices).toHaveLength(54);
+    expect(s.board.edges).toHaveLength(72);
+    expect(s.board.ports).toHaveLength(9);
+    expect(s.board.hexes.filter((h) => h.terrain === 'desert')).toHaveLength(1);
+    expect(s.board.hexes.filter((h) => h.token !== null)).toHaveLength(18);
+  });
+
+  it('keeps 6 and 8 apart', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const s = createGame(seed, players);
+      for (const h of s.board.hexes) {
+        if (h.token !== 6 && h.token !== 8) continue;
+        const nbrs = new Set(h.vertices.flatMap((v) => s.board.vertices[v].hexes));
+        nbrs.delete(h.id);
+        for (const n of nbrs) expect([6, 8]).not.toContain(s.board.hexes[n].token);
+      }
+    }
+  });
+
+  it('presets validate', () => {
+    expect(validateRules(STANDARD_RULES)).toEqual([]);
+    expect(validateRules(BIG_ISLAND_RULES)).toEqual([]);
+  });
+});
+
+describe('rules', () => {
+  it('enforces the distance rule and setup snake order', () => {
+    let s = createGame(7, players);
+    const v = s.board.vertices[0];
+    s = applyAction(s, { type: 'placeSetupSettlement', player: 0, vertex: v.id }).state;
+    expect(s.phase).toBe('setupRoad');
+    s = applyAction(s, { type: 'placeSetupRoad', player: 0, edge: v.edges[0] }).state;
+    expect(s.current).toBe(1);
+    expect(() => applyAction(s, { type: 'placeSetupSettlement', player: 1, vertex: v.neighbors[0] })).toThrow(
+      IllegalAction,
+    );
+    const order: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      order.push(s.current);
+      const a = legalActions(s)[0];
+      s = applyAction(s, a).state;
+      s = applyAction(s, legalActions(s)[0]).state;
+    }
+    expect(order).toEqual([1, 2, 3, 3, 2, 1, 0]);
+    expect(s.phase).toBe('roll');
+  });
+
+  it('rejects moves out of turn', () => {
+    const s = createGame(3, players);
+    expect(() => applyAction(s, { type: 'placeSetupSettlement', player: 2, vertex: 0 })).toThrow(IllegalAction);
+  });
+
+  it('computes longest road through own vertices and stops at opponent buildings', () => {
+    let s = createGame(11, players);
+    // Hand-build a straight path of 5 edges for player 0.
+    const path: number[] = [];
+    let v = s.board.vertices.find((x) => x.edges.length === 3)!.id;
+    const usedV = new Set([v]);
+    for (let i = 0; i < 5; i++) {
+      const e = s.board.vertices[v].edges.find((e) => {
+        const ed = s.board.edges[e];
+        const o = ed.a === v ? ed.b : ed.a;
+        return !usedV.has(o) && !path.includes(e);
+      })!;
+      path.push(e);
+      const ed = s.board.edges[e];
+      v = ed.a === v ? ed.b : ed.a;
+      usedV.add(v);
+    }
+    s = { ...s, roads: Object.fromEntries(path.map((e) => [e, 0])) };
+    expect(longestRoadLength(s, 0)).toBe(5);
+    const mid = [...usedV][2];
+    s = { ...s, buildings: { [mid]: { owner: 1, kind: 'settlement' } } };
+    expect(longestRoadLength(s, 0)).toBeLessThan(5);
+  });
+});
+
+describe('full games', () => {
+  const bots = [new HardBot(), new HardBot(), new HardBot(), new HardBot()];
+
+  it('hard bots finish games, conserve resources, and replay deterministically', () => {
+    for (const seed of [1, 2, 3]) {
+      const { record, state } = simulate(seed, bots);
+      expect(state.phase).toBe('gameOver');
+      expect(totalVP(state, state.winner!)).toBeGreaterThanOrEqual(10);
+      conservation(state);
+      const again = finalState(record);
+      expect(again.rng).toBe(state.rng);
+      expect(again.winner).toBe(state.winner);
+      const steps = replay(record);
+      for (const st of steps.filter((_, i) => i % 50 === 0)) conservation(st.after);
+    }
+  }, 120_000);
+
+  it('runs a non-standard rules preset', () => {
+    const { state } = simulate(5, bots, BIG_ISLAND_RULES);
+    expect(state.phase).toBe('gameOver');
+  }, 120_000);
+});

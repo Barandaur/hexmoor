@@ -1,0 +1,36 @@
+import { applyAction, legalActions } from '../engine/game';
+import type { Action, GameState, PlayerId } from '../engine/types';
+import { evaluate, evaluateAction } from './eval';
+
+export interface ScoredAction {
+  action: Action;
+  value: number;
+}
+
+const BUILD_TYPES = new Set(['buildSettlement', 'buildCity', 'buyDev', 'buildRoad']);
+
+/**
+ * Scores every legal action for the acting player. Bank trades look one step further
+ * (trade then build), because a trade on its own almost always looks like a loss.
+ */
+export function scoreActions(s: GameState, p: PlayerId, actions: Action[] = legalActions(s)): ScoredAction[] {
+  const out: ScoredAction[] = [];
+  for (const a of actions) {
+    let value = evaluateAction(s, a, p);
+    if (a.type === 'bankTrade') {
+      const after = applyAction(s, a).state;
+      for (const b of legalActions(after)) {
+        if (!BUILD_TYPES.has(b.type) || b.type === 'buildRoad') continue;
+        value = Math.max(value, evaluateAction(after, b, p) - 1);
+      }
+    }
+    out.push({ action: a, value });
+  }
+  out.sort((x, y) => y.value - x.value);
+  return out;
+}
+
+/** Baseline: what the position is worth if the player just passes. */
+export function standPat(s: GameState, p: PlayerId): number {
+  return evaluate(s, p);
+}
