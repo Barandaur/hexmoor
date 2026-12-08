@@ -130,3 +130,5 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 .foam { stroke:#e9f6ff; stroke-width:9; opacity:.35; animation:foam 4s ease-in-out infinite; pointer-events:none; }
 @keyframes foam { 0%,100% { stroke-width:7; opacity:.25; } 50% { stroke-width:13; opacity:.5; } }
 @media (prefers-reduced-motion: reduce) { .foam { animation:none; } }
+.form .row { display:flex; gap:6px; align-items:center; }
+.form .row select { flex:1; }

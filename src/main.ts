@@ -1,7 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { HardBot } from './bots/hard';
 import type { Bot } from './bots/types';
-import { MUSIC_STYLES, MusicEngine } from './audio/music';
+import { DICE_SOUNDS, MUSIC_STYLES, MusicEngine } from './audio/music';
 import { RULE_PRESETS } from './engine/config';
 import { finalState, newRecord, type GameRecord } from './engine/record';
 import { clearHistory, loadHistory, loadInProgress, loadRecord, saveInProgress } from './store/history';
@@ -27,6 +27,7 @@ interface Settings {
   sfx: boolean;
   /** '' = the theme's own style. */
   musicStyle: string;
+  diceSound: string;
 }
 const settings: Settings = {
   name: 'You',
@@ -36,6 +37,7 @@ const settings: Settings = {
   music: true,
   sfx: true,
   musicStyle: '',
+  diceSound: 'wood',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -63,6 +65,7 @@ function ensureEngine(): MusicEngine | null {
     if (!Ctx) return null;
     engine = new MusicEngine(new Ctx());
   }
+  engine.diceStyle = settings.diceSound;
   if (engine.ctx instanceof AudioContext && engine.ctx.state === 'suspended') void engine.ctx.resume();
   return engine;
 }
@@ -240,6 +243,21 @@ function home() {
             select(settings.musicStyle, [['', 'Theme default'], ...Object.values(MUSIC_STYLES).map((m): [string, string] => [m.id, m.label ?? m.id])], (v) => ((settings.musicStyle = v), saveSettings(), audio.syncMusic())),
           ),
           h('label', { class: 'row' }, sfxBox, 'Sound effects'),
+          h(
+            'label',
+            {},
+            'Dice sound',
+            h(
+              'div',
+              { class: 'row' },
+              select(settings.diceSound, Object.entries(DICE_SOUNDS).map(([id, d]): [string, string] => [id, d.label]), (v) => {
+                settings.diceSound = v;
+                saveSettings();
+                ensureEngine()?.previewDice(v);
+              }),
+              h('button', { class: 'btn sm', type: 'button', onclick: (e: Event) => (e.preventDefault(), ensureEngine()?.previewDice(settings.diceSound)) }, '▶'),
+            ),
+          ),
         ),
         h('button', { class: 'btn', onclick: historyScreen }, 'History & progress'),
         h('input', { type: 'file', accept: 'application/json', class: 'file', onchange: (e: Event) => importFile(e) }),
@@ -303,6 +321,16 @@ home();
 
 if (import.meta.env.DEV) {
   // Test hook: render the soundtrack offline and report loudness, for headless checks.
+  (window as unknown as Record<string, unknown>).__renderDice = async (id: string) => {
+    const ctx = new OfflineAudioContext(1, 44100 * 2, 44100);
+    const e = new MusicEngine(ctx);
+    e.setMusicVolume(0);
+    e.diceRoll(0.05, id);
+    const d = (await ctx.startRendering()).getChannelData(0);
+    let peak = 0;
+    for (const v of d) peak = Math.max(peak, Math.abs(v));
+    return { peak, pcm: Array.from(d, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767)) };
+  };
   (window as unknown as Record<string, unknown>).__renderMusic = async (style: string, intensity: number, seconds: number, withPcm = false) => {
     const ctx = new OfflineAudioContext(2, 44100 * seconds, 44100);
     const e = new MusicEngine(ctx);

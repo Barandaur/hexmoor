@@ -91,6 +91,51 @@ function seeded(seed: number) {
   };
 }
 
+interface DiceMaterial {
+  click: number;
+  clickDur: number;
+  clickFreq: number;
+  /** [frequency ratio, amplitude, decay seconds] resonances of the die/table. */
+  modes: (readonly [number, number, number])[];
+  thud?: number;
+}
+
+export interface DiceSound {
+  label: string;
+  dice: number;
+  /** Seconds from the start until the first landing (lines up with the tumble animation). */
+  land: number;
+  pitch: number;
+  bounces: number;
+  gap: number;
+  gapDecay: number;
+  ampDecay: number;
+  material: DiceMaterial;
+  shake?: { count: number; spacing: number; freq: number; amp: number };
+  slam?: number;
+  rim?: boolean;
+  whoosh?: number;
+  chime?: number;
+  rollDur?: number;
+  rollAmp?: number;
+  rollFreq?: number;
+}
+
+const WOOD: DiceMaterial = { click: 0.5, clickDur: 0.012, clickFreq: 3500, modes: [[1, 0.55, 0.05], [1.73, 0.3, 0.035], [0.22, 0.6, 0.07]] };
+
+export const DICE_SOUNDS: Record<string, DiceSound> = {
+  wood: { label: '1 · Wooden table', dice: 2, land: 0.42, pitch: 900, bounces: 6, gap: 0.13, gapDecay: 0.62, ampDecay: 0.55, material: WOOD, shake: { count: 7, spacing: 0.034, freq: 2600, amp: 0.12 }, rollDur: 0.18, rollAmp: 0.05, rollFreq: 1400 },
+  felt: { label: '2 · Felt mat (soft)', dice: 2, land: 0.4, pitch: 520, bounces: 3, gap: 0.1, gapDecay: 0.5, ampDecay: 0.4, material: { click: 0.12, clickDur: 0.01, clickFreq: 1800, modes: [[1, 0.25, 0.03], [0.3, 0.5, 0.06]], thud: 0.35 }, shake: { count: 6, spacing: 0.04, freq: 1800, amp: 0.08 }, rollDur: 0.12, rollAmp: 0.03, rollFreq: 700 },
+  cup: { label: '3 · Dice cup shake & slam', dice: 2, land: 0.75, pitch: 950, bounces: 4, gap: 0.09, gapDecay: 0.6, ampDecay: 0.5, material: WOOD, shake: { count: 18, spacing: 0.032, freq: 2000, amp: 0.16 }, slam: 0.7, rollDur: 0.14, rollAmp: 0.04, rollFreq: 1300 },
+  stone: { label: '4 · Stone table (clacky)', dice: 2, land: 0.4, pitch: 1500, bounces: 6, gap: 0.12, gapDecay: 0.6, ampDecay: 0.55, material: { click: 0.7, clickDur: 0.008, clickFreq: 5000, modes: [[1, 0.45, 0.06], [2.3, 0.25, 0.05], [3.9, 0.12, 0.04]] }, shake: { count: 7, spacing: 0.033, freq: 3200, amp: 0.12 }, rollDur: 0.2, rollAmp: 0.05, rollFreq: 2600 },
+  glass: { label: '5 · Glass tabletop (ringing)', dice: 2, land: 0.4, pitch: 2300, bounces: 5, gap: 0.12, gapDecay: 0.62, ampDecay: 0.55, material: { click: 0.4, clickDur: 0.006, clickFreq: 6000, modes: [[1, 0.35, 0.35], [2.76, 0.18, 0.25], [5.4, 0.08, 0.15]] } , shake: { count: 6, spacing: 0.035, freq: 3800, amp: 0.1 } },
+  bone: { label: '6 · Bone dice from the hand', dice: 2, land: 0.22, pitch: 1200, bounces: 4, gap: 0.09, gapDecay: 0.55, ampDecay: 0.45, material: { click: 0.6, clickDur: 0.007, clickFreq: 4200, modes: [[1, 0.3, 0.025], [1.9, 0.15, 0.02]] }, shake: { count: 3, spacing: 0.05, freq: 3000, amp: 0.1 } },
+  metal: { label: '7 · Heavy metal dice', dice: 2, land: 0.42, pitch: 640, bounces: 5, gap: 0.14, gapDecay: 0.6, ampDecay: 0.55, material: { click: 0.35, clickDur: 0.01, clickFreq: 3000, modes: [[1, 0.4, 0.4], [2.4, 0.2, 0.3], [4.1, 0.1, 0.2]], thud: 0.4 }, shake: { count: 7, spacing: 0.04, freq: 2400, amp: 0.13 }, rollDur: 0.22, rollAmp: 0.05, rollFreq: 1600 },
+  tray: { label: '8 · Wooden tray with rim', dice: 2, land: 0.4, pitch: 800, bounces: 6, gap: 0.12, gapDecay: 0.64, ampDecay: 0.58, material: { ...WOOD, thud: 0.3 }, rim: true, shake: { count: 7, spacing: 0.034, freq: 2400, amp: 0.12 }, rollDur: 0.35, rollAmp: 0.07, rollFreq: 600 },
+  snap: { label: '9 · Quick snap (minimal)', dice: 2, land: 0.05, pitch: 1100, bounces: 2, gap: 0.07, gapDecay: 0.5, ampDecay: 0.4, material: WOOD },
+  arcane: { label: '10 · Arcane (whoosh + chime)', dice: 2, land: 0.45, pitch: 1000, bounces: 3, gap: 0.12, gapDecay: 0.6, ampDecay: 0.5, material: { click: 0.25, clickDur: 0.01, clickFreq: 4000, modes: [[1, 0.3, 0.12], [2.01, 0.15, 0.1]] }, whoosh: 0.25, chime: 0.12 },
+};
+
 export class MusicEngine {
   private master: GainNode;
   private musicBus: GainNode;
@@ -400,44 +445,63 @@ export class MusicEngine {
 
   // ------------------------------------------------------------------ SFX
 
-  /** One die hitting a wooden table: a bright click, two short wood resonances and a soft thud. */
-  private diceImpact(t: number, amp: number, pitch: number) {
-    this.noiseBurst(t, 0.5 * amp, 0.012, 'highpass', 3500, this.sfxBus);
-    for (const [ratio, a, dur] of [[1, 0.55, 0.05], [1.73, 0.3, 0.035], [0.22, 0.6, 0.07]] as const) {
-      const o = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(pitch * ratio, t);
-      o.frequency.exponentialRampToValueAtTime(pitch * ratio * 0.92, t + dur);
-      o.connect(g).connect(this.sfxBus);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(a * amp, t + 0.002);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.start(t);
-      o.stop(t + dur + 0.01);
-    }
+  private tone(t: number, f: number, amp: number, dur: number, type: OscillatorType = 'sine', bend = 0.92) {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * bend, t + dur);
+    o.connect(g).connect(this.sfxBus);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp), t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.start(t);
+    o.stop(t + dur + 0.02);
   }
 
-  /** Shake in the hand, then two dice landing, bouncing with shrinking gaps, and rolling to a stop. */
-  private diceRoll(t: number) {
-    for (let i = 0; i < 7; i++) {
-      const ti = t + i * 0.034 + Math.random() * 0.01;
-      this.noiseBurst(ti, 0.12, 0.018, 'bandpass', 2200 + Math.random() * 1200, this.sfxBus);
-    }
-    const land = t + 0.42;
-    for (let d = 0; d < 2; d++) {
-      const pitch = 820 + Math.random() * 260 + d * 140;
-      let ti = land + d * (0.03 + Math.random() * 0.03);
-      let gap = 0.13 + Math.random() * 0.03;
-      let amp = 1;
-      for (let b = 0; b < 6; b++) {
-        this.diceImpact(ti, amp, pitch * (1 + (Math.random() - 0.5) * 0.06));
-        ti += gap;
-        gap *= 0.62;
-        amp *= 0.55;
+  private impact(t: number, amp: number, pitch: number, m: DiceMaterial) {
+    this.noiseBurst(t, m.click * amp, m.clickDur, 'highpass', m.clickFreq, this.sfxBus);
+    for (const [ratio, a, dur] of m.modes) this.tone(t, pitch * ratio, a * amp, dur);
+    if (m.thud) this.tone(t, 140, m.thud * amp, 0.08, 'sine', 0.7);
+  }
+
+  diceStyle = 'wood';
+
+  diceRoll(t: number, id = this.diceStyle) {
+    const v = DICE_SOUNDS[id] ?? DICE_SOUNDS.wood;
+    const rnd = Math.random;
+    if (v.shake) {
+      for (let i = 0; i < v.shake.count; i++) {
+        const ti = t + i * v.shake.spacing + rnd() * v.shake.spacing * 0.4;
+        this.noiseBurst(ti, v.shake.amp * (0.6 + rnd() * 0.4), 0.02, 'bandpass', v.shake.freq * (0.8 + rnd() * 0.4), this.sfxBus);
       }
-      this.noiseBurst(ti, 0.05, 0.18, 'bandpass', 1400, this.sfxBus, 600);
     }
+    if (v.whoosh) this.noiseBurst(t + v.land - 0.35, v.whoosh, 0.4, 'bandpass', 500, this.sfxBus, 5000);
+    if (v.slam) {
+      this.tone(t + v.land - 0.08, 90, v.slam, 0.18, 'sine', 0.6);
+      this.noiseBurst(t + v.land - 0.08, v.slam * 0.4, 0.06, 'lowpass', 900, this.sfxBus);
+    }
+    let last = t + v.land;
+    for (let d = 0; d < v.dice; d++) {
+      const pitch = v.pitch * (0.85 + rnd() * 0.3) * (1 + d * 0.12);
+      let ti = t + v.land + d * (0.02 + rnd() * 0.04);
+      let gap = v.gap * (0.9 + rnd() * 0.2);
+      let amp = 1;
+      for (let b = 0; b < v.bounces; b++) {
+        this.impact(ti, amp, pitch * (1 + (rnd() - 0.5) * 0.06), v.material);
+        if (v.rim && b === 1) this.tone(ti + gap * 0.5, 210, 0.35 * amp, 0.09, 'triangle', 0.8);
+        ti += gap;
+        gap *= v.gapDecay;
+        amp *= v.ampDecay;
+      }
+      if (v.rollDur) this.noiseBurst(ti, v.rollAmp ?? 0.05, v.rollDur, "bandpass", v.rollFreq ?? 1200, this.sfxBus, (v.rollFreq ?? 1200) * 0.5);
+      last = Math.max(last, ti);
+    }
+    if (v.chime) [0, 7, 12].forEach((iv, i) => this.tone(last + 0.02 + i * 0.07, midiHz(84 + iv), v.chime! * (1 - i * 0.2), 1.2, 'sine', 1));
+  }
+
+  previewDice(id: string) {
+    this.diceRoll(this.ctx.currentTime + 0.02, id);
   }
 
   sfx(kind: 'roll' | 'build' | 'steal' | 'win') {
