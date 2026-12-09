@@ -77,6 +77,16 @@ async function main() {
     console.log(line);
     appendFileSync(`${out}/log.jsonl`, line + '\n');
   };
+  if (args.validate) {
+    const w = JSON.parse(readFileSync(args.validate, 'utf8'));
+    const n = +(args.evalGames ?? 800);
+    const base = +(args.seedBase ?? 1_000_000);
+    const evg: Game[] = Array.from({ length: n }, (_, g) => ({ seed: base + g, seats: [0, 1, 2, 3].map((s) => (s === (base + g) % NP ? 0 : 'hard')) }));
+    const er = await runGames(evg, [w], threads);
+    const rate = er.filter((r) => r.winner === r.seats.indexOf(0)).length / n;
+    console.log(JSON.stringify({ validate: args.validate, games: n, rate, se: Math.sqrt((rate * (1 - rate)) / n) }));
+    return;
+  }
   const theta: number[] = existsSync(`${out}/theta.json`) ? JSON.parse(readFileSync(`${out}/theta.json`, 'utf8')) : new Array(N_FEATURES).fill(0);
   const rng = new Rng(+(args.seed ?? 2024));
   const m = new Array(N_FEATURES).fill(0);
