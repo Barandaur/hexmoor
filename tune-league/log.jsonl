@@ -59,3 +59,5 @@
 {"t":"2026-12-09T02:30:03.244Z","it":86,"meanCandRate":0.2911458333333334,"maxCandRate":0.35}
 {"t":"2026-12-09T02:33:23.482Z","it":87,"meanCandRate":0.24739583333333334,"maxCandRate":0.2833333333333333}
 {"t":"2026-12-09T02:36:29.474Z","it":88,"meanCandRate":0.2786458333333333,"maxCandRate":0.35}
+{"t":"2026-12-09T02:42:10.151Z","it":89,"meanCandRate":0.2786458333333333,"maxCandRate":0.375,"evalRate":0.4375,"evalSe":0.01753901900050285,"vsLeagueSnapshots":0.36,"leagueSize":7,"bestRate":0.4375,"biggestMoves":[["prodKinds",2.98],["cprMax",0.51],["yearOfPlenty",0.56],["woodBrickEarly",0.62],["near1",1.61],["far1",1.48]]}
+{"t":"2026-12-09T02:45:41.994Z","it":90,"meanCandRate":0.2661458333333333,"maxCandRate":0.35833333333333334}
