@@ -23,6 +23,7 @@ interface Job {
   sampleProb: number;
   maxActions: number;
   mix?: number;
+  pool?: RawNet[];
 }
 
 interface GameOut {
@@ -49,6 +50,7 @@ function play(job: Job, seed: number): GameOut {
   const bots: Bot[] = Array.from({ length: NP }, (_, i) => {
     if (job.kind === 'eval') return i === netSeat ? me : other;
     if (i === netSeat || rand.next() < mix) return me;
+    if (job.pool?.length) return new HardBot(rawEvaluator(job.pool[Math.floor(rand.next() * job.pool.length)]));
     return rand.next() < 0.5 ? other : learned;
   });
   let s = createGame(seed, bots.map((_, i) => ({ name: `P${i}`, isBot: true })));
@@ -223,7 +225,7 @@ async function main() {
   const NBR = createGame(1, [0, 1, 2, 3].map((i) => ({ name: `P${i}`, isBot: true }))).board.vertices.map((x) => x.neighbors);
   const adam = { m: zeros(net), v: zeros(net), t: 0 };
   let replay: Sample[] = [];
-  const snaps: RawNet[] = [];
+  const snaps: RawNet[] = args.league === '1' ? [structuredClone(net)] : [];
 
   if (args.validate) {
     const w = JSON.parse(readFileSync(args.validate, 'utf8'));
@@ -238,7 +240,7 @@ async function main() {
     const t0 = Date.now();
     const epsilon = Math.max(+(args.minEps ?? 0.03), +(args.eps0 ?? 0.15) * 0.97 ** r);
     const seeds = Array.from({ length: games }, (_, i) => 50_000_000 + r * 10_000 + i);
-    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1) }, seeds, threads);
+    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), pool: args.league === '1' ? snaps.slice(-6) : undefined }, seeds, threads);
     const fresh = res.flatMap((g) => tdSamples(g, lambda, NBR));
     replay = [...replay.slice(-fresh.length), ...fresh];
     const t1 = Date.now();
