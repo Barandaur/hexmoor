@@ -129,7 +129,7 @@ interface Sample {
   target: number[];
 }
 
-function tdSamples(g: GameOut, lambda: number): Sample[] {
+function tdSamples(g: GameOut, lambda: number, nbr: number[][]): Sample[] {
   const T = g.viewers.length;
   if (!T) return [];
   let terminal: number[];
@@ -153,6 +153,7 @@ function tdSamples(g: GameOut, lambda: number): Sample[] {
         v: g.v.subarray(t * g.nv * DV, (t + 1) * g.nv * DV),
         e: g.e.subarray(t * g.ne * DE, (t + 1) * g.ne * DE),
         g: g.g.subarray(t * G_LEN, (t + 1) * G_LEN),
+        nbr,
       },
       target: rel,
     };
@@ -160,8 +161,9 @@ function tdSamples(g: GameOut, lambda: number): Sample[] {
   return out;
 }
 
-const KEYS = ['wv', 'bv', 'we', 'be', 'w1', 'b1', 'w2', 'b2'] as const;
-const zeros = (net: RawNet): RawNet => ({ ...net, ...Object.fromEntries(KEYS.map((k) => [k, new Array(net[k].length).fill(0)])) });
+const ALL_KEYS = ['wv', 'bv', 'we', 'be', 'w1', 'b1', 'w2', 'b2', 'wm', 'bm'] as const;
+const keysOf = (net: RawNet) => ALL_KEYS.filter((k) => net[k] !== undefined);
+const zeros = (net: RawNet): RawNet => ({ ...net, ...Object.fromEntries(keysOf(net).map((k) => [k, new Array(net[k]!.length).fill(0)])) });
 
 function fit(net: RawNet, samples: Sample[], opt: { lr: number; epochs: number; batch: number; adam: { m: RawNet; v: RawNet; t: number } }, rand: Rng) {
   let total = 0;
@@ -183,11 +185,11 @@ function fit(net: RawNet, samples: Sample[], opt: { lr: number; epochs: number; 
       a.t++;
       const c1 = 1 - 0.9 ** a.t;
       const c2 = 1 - 0.999 ** a.t;
-      for (const k of KEYS) {
-        const p = net[k];
-        const g = grad[k];
-        const m = a.m[k];
-        const v = a.v[k];
+      for (const k of keysOf(net)) {
+        const p = net[k]!;
+        const g = grad[k]!;
+        const m = a.m[k]!;
+        const v = a.v[k]!;
         for (let q = 0; q < p.length; q++) {
           const gq = g[q] / bs;
           m[q] = 0.9 * m[q] + 0.1 * gq;
@@ -217,7 +219,8 @@ async function main() {
     appendFileSync(`${out}/log.jsonl`, line + '\n');
   };
   const rand = new Rng(+(args.seed ?? 31337));
-  const net: RawNet = existsSync(`${out}/net.json`) ? JSON.parse(readFileSync(`${out}/net.json`, 'utf8')) : initRawNet(hidden, () => rand.next());
+  const net: RawNet = existsSync(`${out}/net.json`) ? JSON.parse(readFileSync(`${out}/net.json`, 'utf8')) : initRawNet(hidden, () => rand.next(), args.mp === '1');
+  const NBR = createGame(1, [0, 1, 2, 3].map((i) => ({ name: `P${i}`, isBot: true }))).board.vertices.map((x) => x.neighbors);
   const adam = { m: zeros(net), v: zeros(net), t: 0 };
   let replay: Sample[] = [];
   const snaps: RawNet[] = [];
@@ -236,7 +239,7 @@ async function main() {
     const epsilon = Math.max(+(args.minEps ?? 0.03), +(args.eps0 ?? 0.15) * 0.97 ** r);
     const seeds = Array.from({ length: games }, (_, i) => 50_000_000 + r * 10_000 + i);
     const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1) }, seeds, threads);
-    const fresh = res.flatMap((g) => tdSamples(g, lambda));
+    const fresh = res.flatMap((g) => tdSamples(g, lambda, NBR));
     replay = [...replay.slice(-fresh.length), ...fresh];
     const t1 = Date.now();
     const loss = fit(net, replay.slice(), { lr: +(args.lr ?? 1e-3), epochs: 1, batch: 64, adam }, rand);

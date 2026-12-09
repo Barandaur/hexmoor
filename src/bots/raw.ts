@@ -19,6 +19,8 @@ export interface RawNet {
   b1: number[];
   w2: number[];
   b2: number[];
+  wm?: number[];
+  bm?: number[];
 }
 
 export const globalDim = () => EV + EE + 4 * DP + DG;
@@ -29,6 +31,7 @@ export interface RawInput {
   v: Float32Array;
   e: Float32Array;
   g: Float32Array;
+  nbr?: number[][];
 }
 
 const PORTS = ['generic', 'wood', 'brick', 'wool', 'grain', 'ore'] as const;
@@ -104,10 +107,10 @@ export function encodeRaw(s: GameState, viewer: PlayerId): RawInput {
   g[go] = Math.min(1, s.turn / 120);
   g[go + 1] = s.phase === 'setupSettlement' || s.phase === 'setupRoad' ? 1 : 0;
   g[go + 2] = s.robberHex >= 0 && s.board.hexes[s.robberHex]?.terrain !== 'desert' ? 1 : 0;
-  return { nv, ne, v, e, g };
+  return { nv, ne, v, e, g, nbr: s.board.vertices.map((x) => x.neighbors) };
 }
 
-export function initRawNet(hidden: number, rand: () => number): RawNet {
+export function initRawNet(hidden: number, rand: () => number, messagePassing = false): RawNet {
   const u = (n: number, fanIn: number) => Array.from({ length: n }, () => ((rand() * 2 - 1) * Math.sqrt(3)) / Math.sqrt(fanIn));
   const G = globalDim();
   return {
@@ -120,10 +123,13 @@ export function initRawNet(hidden: number, rand: () => number): RawNet {
     b1: new Array(hidden).fill(0),
     w2: u(4 * hidden, hidden),
     b2: new Array(4).fill(0),
+    ...(messagePassing ? { wm: u(EV * 2 * EV, 2 * EV), bm: new Array(EV).fill(0) } : {}),
   };
 }
 
 export interface Forward {
+  hv0: Float32Array;
+  agg: Float32Array;
   hv: Float32Array;
   he: Float32Array;
   x: Float32Array;
@@ -135,7 +141,7 @@ export interface Forward {
 export function forward(net: RawNet, inp: RawInput): Forward {
   const H = net.hidden;
   const G = globalDim();
-  const hv = new Float32Array(inp.nv * EV);
+  const hv0 = new Float32Array(inp.nv * EV);
   const he = new Float32Array(inp.ne * EE);
   const x = new Float32Array(G);
   for (let i = 0; i < inp.nv; i++) {
@@ -147,11 +153,25 @@ export function forward(net: RawNet, inp: RawInput): Forward {
         const a = inp.v[xo + j];
         if (a !== 0) z += net.wv[wo + j] * a;
       }
-      const t = Math.tanh(z);
-      hv[i * EV + k] = t;
-      x[k] += t / 10;
+      hv0[i * EV + k] = Math.tanh(z);
     }
   }
+  let hv = hv0;
+  const agg = new Float32Array(net.wm ? inp.nv * EV : 0);
+  if (net.wm && inp.nbr) {
+    hv = new Float32Array(inp.nv * EV);
+    for (let i = 0; i < inp.nv; i++) {
+      const nb = inp.nbr[i];
+      for (const j of nb) for (let k = 0; k < EV; k++) agg[i * EV + k] += hv0[j * EV + k] / nb.length;
+      for (let k = 0; k < EV; k++) {
+        let z = net.bm![k];
+        const wo = k * 2 * EV;
+        for (let j = 0; j < EV; j++) z += net.wm[wo + j] * hv0[i * EV + j] + net.wm[wo + EV + j] * agg[i * EV + j];
+        hv[i * EV + k] = Math.tanh(z);
+      }
+    }
+  }
+  for (let i = 0; i < inp.nv * EV; i++) x[i % EV] += hv[i] / 10;
   for (let i = 0; i < inp.ne; i++) {
     const xo = i * DE;
     for (let k = 0; k < EE; k++) {
@@ -182,7 +202,7 @@ export function forward(net: RawNet, inp: RawInput): Forward {
   const mx = Math.max(...logits);
   const ex = logits.map((z) => Math.exp(z - mx));
   const sum = ex.reduce((a, b) => a + b, 0);
-  return { hv, he, x, h, logits, probs: ex.map((v) => v / sum) };
+  return { hv0, agg, hv, he, x, h, logits, probs: ex.map((v) => v / sum) };
 }
 
 export function backward(net: RawNet, inp: RawInput, f: Forward, target: number[], grad: RawNet): number {
@@ -212,11 +232,33 @@ export function backward(net: RawNet, inp: RawInput, f: Forward, target: number[
       dx[j] += dz * net.w1[wo + j];
     }
   }
+  const dhv0 = new Float32Array(inp.nv * EV);
+  if (net.wm && grad.wm && grad.bm && inp.nbr) {
+    const dagg = new Float32Array(2 * EV);
+    for (let i = 0; i < inp.nv; i++) {
+      dagg.fill(0);
+      for (let k = 0; k < EV; k++) {
+        const t = f.hv[i * EV + k];
+        const dz = (dx[k] / 10) * (1 - t * t);
+        grad.bm[k] += dz;
+        const wo = k * 2 * EV;
+        for (let j = 0; j < EV; j++) {
+          grad.wm[wo + j] += dz * f.hv0[i * EV + j];
+          grad.wm[wo + EV + j] += dz * f.agg[i * EV + j];
+          dagg[j] += dz * net.wm[wo + j];
+          dagg[EV + j] += dz * net.wm[wo + EV + j];
+        }
+      }
+      for (let j = 0; j < EV; j++) dhv0[i * EV + j] += dagg[j];
+      const nb = inp.nbr[i];
+      for (const n of nb) for (let j = 0; j < EV; j++) dhv0[n * EV + j] += dagg[EV + j] / nb.length;
+    }
+  } else for (let i = 0; i < inp.nv * EV; i++) dhv0[i] = dx[i % EV] / 10;
   for (let i = 0; i < inp.nv; i++) {
     const xo = i * DV;
     for (let k = 0; k < EV; k++) {
-      const t = f.hv[i * EV + k];
-      const dz = (dx[k] / 10) * (1 - t * t);
+      const t = f.hv0[i * EV + k];
+      const dz = dhv0[i * EV + k] * (1 - t * t);
       grad.bv[k] += dz;
       const wo = k * DV;
       for (let j = 0; j < DV; j++) {
