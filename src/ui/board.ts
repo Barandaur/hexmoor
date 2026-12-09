@@ -19,6 +19,8 @@ export interface BoardTargets {
   /** Info overlay: pips (out of 36) a new building would collect on each open corner, with a tooltip. */
   heat?: Map<number, { pips: number; tip: string }>;
   markBest?: { vertex?: number; edge?: number; hex?: number };
+  /** Small text drawn inside a building, e.g. the order of the free setup settlements. */
+  labels?: Map<number, string>;
 }
 
 export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}, opts: { liveSea?: boolean } = {}): SVGSVGElement {
@@ -152,6 +154,13 @@ export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}
         { filter: 'url(#pieceShadow)' },
         s('polygon', { points: pts, fill: col, stroke: '#1a1208', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }),
         s('polygon', { points: pts, fill: 'url(#sheen)', 'pointer-events': 'none' }),
+        t.labels?.has(+vid)
+          ? s(
+              'text',
+              { x, y: y + 5, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#1a1208', stroke: '#fff', 'stroke-width': 2.5, 'paint-order': 'stroke', 'pointer-events': 'none', class: 'setup-label' },
+              t.labels.get(+vid)!,
+            )
+          : null,
       ),
     );
   }

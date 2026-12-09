@@ -84,6 +84,7 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 .sw.line { height:3px; vertical-align:3px; }
 .chart-table td, .chart-table th { padding:2px 8px; font-size:.85em; }
 .replay .board-wrap { height:min(60vh, 520px); }
+.final-board .board-wrap { height:min(60vh, 520px); }
 .replay-ctl { display:flex; gap:6px; align-items:center; margin:6px 0; flex-wrap:wrap; }
 .slider { flex:1; min-width:120px; }
 .replay-action { font-weight:700; margin:4px 0; }

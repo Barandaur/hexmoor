@@ -97,7 +97,7 @@ export class PostGameScreen {
       accuracy: this.summary.accuracy,
       counts: this.summary.counts,
       byCategory: this.summary.byCategory,
-      luckCards: me?.luckCards ?? 0,
+      luckCards: me?.diceLuckCards ?? 0,
       luckPercentile: me?.percentile ?? 50,
       discarded: me?.discarded ?? 0,
       blocked: me?.blockedByRobber ?? 0,
@@ -194,7 +194,20 @@ export class PostGameScreen {
       worst.length
         ? h('div', {}, h('h3', {}, 'Turning points'), ...worst.map((r) => this.reviewRow(r)))
         : null,
+      final ? h('div', { class: 'final-board' }, h('h3', {}, 'Final board'), h('p', { class: 'muted' }, 'Numbers mark each player’s two free starting settlements, in placement order.'), h('div', { class: 'board-wrap' }, renderBoard(final, t, { labels: this.setupLabels() }))) : null,
     );
+  }
+
+  private setupLabels(): Map<number, string> {
+    const out = new Map<number, string>();
+    const count = new Map<number, number>();
+    for (const a of this.o.record.actions) {
+      if (a.type !== 'placeSetupSettlement') continue;
+      const n = (count.get(a.player) ?? 0) + 1;
+      count.set(a.player, n);
+      out.set(a.vertex, String(n));
+    }
+    return out;
   }
 
   private funTab() {
@@ -224,6 +237,11 @@ export class PostGameScreen {
     const fogLine = me.fogRolls
       ? `☁ The ${t.names.robber} sat on one of your tiles for ${me.fogRolls} rolls. Its number came up ${me.fogHits} time${me.fogHits === 1 ? '' : 's'} (expected ${me.fogExpectedHits.toFixed(1)}), costing you ${me.blockedByRobber} card${me.blockedByRobber === 1 ? '' : 's'}${me.fogHits > me.fogExpectedHits + 0.5 ? ': unlucky' : me.fogHits + 0.5 < me.fogExpectedHits ? ': it mostly sat idle' : ''}.`
       : `The ${t.names.robber} never sat on your tiles.`;
+    const pressure =
+      me.fogRolls === 0
+        ? null
+        : `☁ ${t.names.robber} pressure: it sat on your tiles for ${me.fogRolls} of ${L.totalRolls} rolls (${me.fogRollsLeading} of them while you led on points) and blocked ${me.blockedByRobber} card${me.blockedByRobber === 1 ? '' : 's'}. ` +
+          `Where opponents put it is their choice, not luck, so it is left out of the luck percentile.`;
     return h(
       'div',
       {},
@@ -232,9 +250,16 @@ export class PostGameScreen {
         'div',
         { class: 'acc' },
         h('div', { class: 'hero' }, ord(me.percentile)),
-        h('div', { class: 'muted' }, `luck percentile: you were ${luckWord(me.percentile)}`),
-        h('p', {}, `You got ${me.actualCards} cards from rolls; your placements should have given about ${Math.round(me.expectedCards)}.`),
+        h('div', { class: 'muted' }, `dice luck percentile: you were ${luckWord(me.percentile)}`),
+        h(
+          'p',
+          {},
+          `The dice paid you ${me.actualCards + me.blockedByRobber} cards; your placements should have given about ${Math.round(me.expectedCards)}.` +
+            (me.blockedByRobber ? ` The ${t.names.robber} kept ${me.blockedByRobber} of them, so you got ${me.actualCards}.` : ''),
+        ),
       ),
+      pressure ? h('p', {}, pressure) : null,
+      me.fogRolls ? h('p', {}, fogLine) : null,
       h(
         'div',
         { class: 'awards' },
@@ -249,11 +274,10 @@ export class PostGameScreen {
         h(
           'p',
           {},
-          `Luck in cards: ${sign(me.luckCards)} (${me.actualCards} got vs ${me.expectedCards.toFixed(1)} expected). ` +
-            `The dice alone gave ${sign(me.diceLuckCards)}; the ${t.names.robber} took ${me.blockedByRobber} on rolls that should have paid you. ` +
+          `Dice luck in cards: ${sign(me.diceLuckCards)} vs the ${me.expectedCards.toFixed(1)} your placements should have produced. ` +
+            `After the ${t.names.robber} took ${me.blockedByRobber}: ${sign(me.luckCards)}. ` +
             `Weighting early rolls more, because early cards snowball: ${sign(me.weightedLuckCards)}.`,
         ),
-        h('p', {}, fogLine),
         cardsChart,
         dice,
         h(
@@ -414,10 +438,10 @@ export class PostGameScreen {
   }
 }
 
-function download(name: string, text: string) {
+export function download(name: string, text: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   a.download = name;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

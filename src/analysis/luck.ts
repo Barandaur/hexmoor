@@ -1,5 +1,6 @@
 import { PIPS } from '../engine/rng';
 import type { ReplayStep } from '../engine/record';
+import { publicVP } from '../engine/game';
 import type { GameState, PlayerId } from '../engine/types';
 
 /** Cards `p` would receive if `total` were rolled now (robber respected, bank limits ignored). */
@@ -20,13 +21,13 @@ export interface PlayerLuck {
   rolls: number;
   actualCards: number;
   expectedCards: number;
-  /** actual - expected, in cards. Expected ignores the robber, so cards it blocked count as bad luck. */
+  /** actual - expected, in cards, robber blocks included. */
   luckCards: number;
   /** The dice alone: cards the rolls would have given (blocked ones included) minus expected. */
   diceLuckCards: number;
-  /** Same, but early rolls count more because early cards compound. */
+  /** Dice-only luck, but early rolls count more because early cards compound. */
   weightedLuckCards: number;
-  /** z-score of actual vs expected production, and the matching percentile (0..100). */
+  /** z-score of dice-only production vs expected, and the matching percentile (0..100); the robber is a player decision, not luck. */
   z: number;
   percentile: number;
   blockedByRobber: number;
@@ -40,6 +41,9 @@ export interface PlayerLuck {
   fogRolls: number;
   fogHits: number;
   fogExpectedHits: number;
+  /** Rolls made while this player had the most public VP (ties count), and how many of those had the robber on their tiles. */
+  rollsLeading: number;
+  fogRollsLeading: number;
 }
 
 export interface LuckReport {
@@ -81,6 +85,8 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
     fogRolls: 0,
     fogHits: 0,
     fogExpectedHits: 0,
+    rollsLeading: 0,
+    fogRollsLeading: 0,
   }));
 
   rollSteps.forEach((st, idx) => {
@@ -89,6 +95,8 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
     rollCounts[roll.total]++;
     // Earlier rolls weigh more: linear decay from 2x at the first roll to ~0 at the last.
     const w = 2 * (1 - idx / Math.max(1, totalRolls));
+    const vps = st.before.players.map((pl) => publicVP(st.before, pl.id));
+    const topVp = Math.max(...vps);
     for (const a of acc) {
       let e = 0;
       let e2 = 0;
@@ -109,9 +117,12 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
           a.numbers.set(k, rec);
         }
       }
+      const leading = vps[a.player] === topVp;
+      if (leading) a.rollsLeading++;
       const fogHex = st.before.board.hexes[st.before.robberHex];
       if (fogHex.token && fogHex.vertices.some((v) => st.before.buildings[v]?.owner === a.player)) {
         a.fogRolls++;
+        if (leading) a.fogRollsLeading++;
         a.fogExpectedHits += PIPS[fogHex.token] / 36;
         if (roll.total === fogHex.token) a.fogHits++;
       }
@@ -122,7 +133,8 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
       a.diceActual += got + st.events.filter((ev) => ev.type === 'blocked' && ev.player === a.player).reduce((s2, ev) => s2 + (ev.type === 'blocked' ? ev.amount : 0), 0);
       a.expected += e;
       a.variance += e2 - e * e;
-      a.weighted += w * (got - e);
+      const diceGot = got + st.events.filter((ev) => ev.type === 'blocked' && ev.player === a.player).reduce((s2, ev) => s2 + (ev.type === 'blocked' ? ev.amount : 0), 0);
+      a.weighted += w * (diceGot - e);
       a.weightSum += w;
     }
   });
@@ -153,7 +165,7 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
     totalRolls,
     diceFairness: { chi2, verdict },
     players: acc.map((a) => {
-      const z = a.variance > 0 ? (a.actual - a.expected) / Math.sqrt(a.variance) : 0;
+      const z = a.variance > 0 ? (a.diceActual - a.expected) / Math.sqrt(a.variance) : 0;
       return {
         player: a.player,
         rolls: totalRolls,
@@ -171,6 +183,8 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
         fogRolls: a.fogRolls,
         fogHits: a.fogHits,
         fogExpectedHits: a.fogExpectedHits,
+        rollsLeading: a.rollsLeading,
+        fogRollsLeading: a.fogRollsLeading,
         numbers: [...a.numbers.entries()]
           .map(([total, v]) => ({ total, ...v }))
           .sort((x, y) => x.total - y.total),

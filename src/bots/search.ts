@@ -18,6 +18,7 @@ export function scoreActions(
   p: PlayerId,
   actions: Action[] = legalActions(s),
   ev: Evaluator = evaluate,
+  opts: { roadChains?: boolean } = {},
 ): ScoredAction[] {
   const out: ScoredAction[] = [];
   for (const a of actions) {
@@ -28,6 +29,11 @@ export function scoreActions(
         if (!BUILD_TYPES.has(b.type) || b.type === 'buildRoad') continue;
         value = Math.max(value, evaluateAction(after, b, p, ev) - 1);
       }
+    }
+    if (opts.roadChains && a.type === 'buildRoad') {
+      const after = applyAction(s, a).state;
+      if (after.phase === 'main')
+        for (const b of legalActions(after)) if (BUILD_TYPES.has(b.type)) value = Math.max(value, evaluateAction(after, b, p, ev) - 1);
     }
     out.push({ action: a, value });
   }

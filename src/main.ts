@@ -13,7 +13,7 @@ import { barChart } from './ui/charts';
 import { clear, h } from './ui/dom';
 import { GameScreen } from './ui/game';
 import { installTooltips } from './ui/help';
-import { PostGameScreen } from './ui/postgame';
+import { download, PostGameScreen } from './ui/postgame';
 import './ui/styles.css';
 
 registerSW({ immediate: true });
@@ -36,6 +36,7 @@ interface Settings {
   musicVolume: number;
   opponents: string;
   watchMix: string;
+  color: string;
 }
 const settings: Settings = {
   name: 'You',
@@ -49,12 +50,24 @@ const settings: Settings = {
   diceSound: 'felt',
   opponents: 'hard',
   watchMix: 'mixed',
+  color: '',
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 if (settings.musicStyle && !settings.musicStyle.includes(':')) settings.musicStyle = '';
 if (!(settings.diceSound in DICE_SOUNDS) || !localStorage.getItem('hexmoor.dicePicked')) settings.diceSound = 'felt';
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 const theme = (): Theme => THEMES.find((t) => t.id === settings.themeId) ?? THEMES[0];
+const COLOR_NAMES = ['Red', 'Blue', 'White', 'Orange', 'Purple', 'Green'];
+function gameTheme(rec: GameRecord): Theme {
+  const t = theme();
+  if (!rec.players.some((p) => p.color)) return t;
+  return { ...t, colors: { ...t.colors, players: rec.players.map((p, i) => p.color ?? t.colors.players[i]) } };
+}
+function seatColors(n: number): string[] {
+  const palette = theme().colors.players;
+  const mine = palette.includes(settings.color) ? settings.color : palette[0];
+  return [mine, ...palette.filter((c) => c !== mine)].slice(0, n);
+}
 
 function applyTheme(t: Theme) {
   const st = document.documentElement.style;
@@ -213,7 +226,7 @@ function startGame(rec: GameRecord, spectator = false) {
     () =>
       new GameScreen(root, {
         record: rec,
-        theme: theme(),
+        theme: gameTheme(rec),
         bots: b,
         human: spectator ? -1 : HUMAN,
         spectator,
@@ -230,7 +243,7 @@ function showReport(rec: GameRecord, save: boolean, human = HUMAN, spectator = f
     () =>
       new PostGameScreen(root, {
         record: rec,
-        theme: theme(),
+        theme: gameTheme(rec),
         human,
         save,
         onHome: home,
@@ -257,13 +270,15 @@ function newGame(seedInput: string) {
   const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
   const seed = seedInput.trim() ? hashSeed(seedInput.trim()) : (Math.random() * 2 ** 32) >>> 0;
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli'];
-  const players: { name: string; isBot: boolean; bot?: string }[] = [{ name: settings.name || 'You', isBot: false }];
+  const players: { name: string; isBot: boolean; bot?: string; color?: string }[] = [{ name: settings.name || 'You', isBot: false }];
   const kind = settings.opponents;
   for (let i = 1; i < rules.playerCount; i++) {
     const k =
       kind === 'mixed' ? (i % 2 === 1 ? 'learned' : 'hard') : kind === 'trio' ? (['learned', 'evolved', 'raw'] as const)[(i - 1) % 3] : kind;
     players.push({ name: `${names[i - 1]} (${botLabel(k)})`, isBot: true, bot: k });
   }
+  const colors = seatColors(players.length);
+  players.forEach((p, i) => (p.color = colors[i]));
   const rec = newRecord(seed, players, rules, Math.floor(Math.random() * players.length));
   saveInProgress(rec);
   startGame(rec);
@@ -343,6 +358,16 @@ function home() {
           h('label', {}, 'Your name', name),
           h(
             'label',
+            {},
+            'Your colour',
+            select(
+              t.colors.players.includes(settings.color) ? settings.color : t.colors.players[0],
+              t.colors.players.map((c, i): [string, string] => [c, COLOR_NAMES[i] ?? c]),
+              (v) => ((settings.color = v), saveSettings()),
+            ),
+          ),
+          h(
+            'label',
             { 'data-tip': 'Learned bots play with a value model trained on thousands of self-play games.' },
             'Opponents',
             select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)'], ['trio', 'One of each: Learned, Evolved, Self-taught']], (v) => ((settings.opponents = v), saveSettings())),
@@ -412,7 +437,13 @@ function importFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (!f) return;
   void f.text().then((txt) => {
-    const rec = JSON.parse(txt) as GameRecord;
+    const parsed = JSON.parse(txt) as GameRecord | { games: GameRecord[] };
+    let rec: GameRecord;
+    if ('games' in parsed) {
+      if (!parsed.games.length) return alert('That file has no games in it.');
+      alert(`That file holds ${parsed.games.length} games. Opening the first one; open a single game file to pick another.`);
+      rec = parsed.games[0];
+    } else rec = parsed;
     if (finalState(rec).phase === 'gameOver') return showReport(rec, false);
     saveInProgress(rec);
     startGame(rec);
@@ -433,6 +464,18 @@ function historyScreen() {
           ? h(
               'div',
               {},
+              h(
+                'button',
+                {
+                  class: 'btn',
+                  'data-tip': 'One file with every finished game still stored on this device (the last 50).',
+                  onclick: () => {
+                    const games = hist.map((g) => loadRecord(g.id)).filter(Boolean);
+                    download(`hexmoor-games-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ version: 1, games }));
+                  },
+                },
+                '⬇ Download all games',
+              ),
               h('p', {}, `${hist.length} games · ${wins} wins (${((wins / hist.length) * 100).toFixed(0)}%) · average accuracy ${(hist.reduce((a, g) => a + g.accuracy, 0) / hist.length).toFixed(0)}%`),
               barChart('Accuracy per game (oldest → newest)', chrono.map((g, i) => ({ label: String(i + 1), actual: Math.round(g.accuracy) })), { unit: '%' }),
               h(
@@ -450,7 +493,12 @@ function historyScreen() {
                     h('td', {}, `${g.accuracy.toFixed(0)}%`),
                     h('td', {}, String(g.counts.blunder)),
                     h('td', {}, String(g.luckPercentile)),
-                    h('td', {}, rec ? h('button', { class: 'btn sm', onclick: () => showReport(rec, false) }, 'Review') : '—'),
+                    h(
+                      'td',
+                      {},
+                      rec ? h('button', { class: 'btn sm', onclick: () => showReport(rec, false) }, 'Review') : '—',
+                      rec ? h('button', { class: 'btn sm', 'data-tip': 'Download this game file', onclick: () => download(`game-${rec.id}.json`, JSON.stringify(rec)) }, '⬇') : null,
+                    ),
                   );
                 }),
               ),

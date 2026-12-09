@@ -103,9 +103,9 @@ export function reviewStep(st: ReplayStep): MoveReview | null {
   if (legal.length <= 1 || a.type === 'roll' && !legal.some((x) => x.type === 'playKnight')) {
     return { ...base, grade: 'forced', category: null, loss: 0, best: null, alternatives: [], chosenValue: 0 };
   }
-  const scored = scoreActions(s, a.player, legal);
+  const scored = scoreActions(s, a.player, legal, evaluate, { roadChains: true });
   const chosen = scored.find((x) => sameAction(x.action, a));
-  const chosenValue = chosen ? chosen.value : scoreActions(s, a.player, [a])[0].value;
+  const chosenValue = chosen ? chosen.value : scoreActions(s, a.player, [a], evaluate, { roadChains: true })[0].value;
   const best = scored[0];
   const loss = Math.max(0, (best.value - chosenValue) / VP_POINTS);
   const grade = gradeFor(loss);
