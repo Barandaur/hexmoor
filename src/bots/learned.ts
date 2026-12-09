@@ -1,6 +1,6 @@
 import { DEFAULT_EVAL_PARAMS, evaluate, type EvalParams } from './eval';
 import { HardBot } from './hard';
-import { learnedEvaluator, linearModel } from './model';
+import { evolvedModel, learnedEvaluator } from './model';
 import evolved from './weights/evolved.json';
 import tuned from './weights/tuned-params.json';
 import type { Bot } from './types';
@@ -22,8 +22,8 @@ export const BOT_KINDS: [string, string][] = [
 export class EvolvedBot extends HardBot {
   override id = 'evolved';
   override label = 'Evolved';
-  constructor(w: number[] = evolved) {
-    super(learnedEvaluator(linearModel(w)));
+  constructor(w: number[] | { nHidden: number; v: number[] } = evolved as number[] | { nHidden: number; v: number[] }) {
+    super(learnedEvaluator(evolvedModel(w)));
   }
 }
 

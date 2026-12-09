@@ -79,7 +79,24 @@ export function linearModel(w: number[]): ValueModelWeights {
     b1: [],
     w2: [],
     b2: 0,
-    lin: w.map((v, i) => (RAW_FEATURES[i] ? v : 0)),
+    lin: RAW_FEATURES.map((raw, i) => (raw ? (w[i] ?? 0) : 0)),
     alpha: 0,
   };
+}
+
+export function mlpFromVector(v: number[], nHidden: number): ValueModelWeights {
+  const F = N_FEATURES;
+  const m = linearModel(v.slice(0, F));
+  m.nHidden = nHidden;
+  m.w1 = v.slice(F, F + nHidden * F).map((x, k) => (RAW_FEATURES[k % F] ? x : 0));
+  m.b1 = v.slice(F + nHidden * F, F + nHidden * F + nHidden);
+  m.w2 = v.slice(F + nHidden * F + nHidden, F + nHidden * F + 2 * nHidden);
+  return m;
+}
+
+export const mlpVectorLength = (nHidden: number) => N_FEATURES + nHidden * N_FEATURES + 2 * nHidden;
+
+/** Evolved weights are either a plain linear weight list or { nHidden, v } for the small network. */
+export function evolvedModel(w: number[] | { nHidden: number; v: number[] }): ValueModelWeights {
+  return Array.isArray(w) ? linearModel(w) : mlpFromVector(w.v, w.nHidden);
 }

@@ -1,4 +1,5 @@
-import { hasBag, longestRoadLength, publicVP, totalVP } from '../engine/game';
+import { hasBag, longestRoadLength, publicVP, totalVP, vertexFree } from '../engine/game';
+import { PIPS } from '../engine/rng';
 import { type GameState, type PlayerId, RESOURCES, bagTotal } from '../engine/types';
 import { devScore, expansionScore, expectedYield, handScore, ownScore, portScore, productionScore, roadScore } from './eval';
 
@@ -50,6 +51,10 @@ export const FEATURE_NAMES = [
   'rollsUntilMine3',
   'progress',
   'setup',
+  'spotPips0',
+  'spotPips1',
+  'spotPips2',
+  'spotsWithin1',
 ] as const;
 export const N_FEATURES = FEATURE_NAMES.length;
 
@@ -118,6 +123,58 @@ export function playerFeatures(s: GameState, i: PlayerId, viewer: PlayerId, out:
   for (let j = 0; j < 4; j++) f(Math.min(rolled, 3) === j ? 1 : 0);
   f(Math.min(1, s.turn / 120));
   f(s.phase === 'setupSettlement' || s.phase === 'setupRoad' ? 1 : 0);
+  const reach = reachableSpots(s, i);
+  f(reach.best[0] / 13);
+  f(reach.best[1] / 13);
+  f(reach.best[2] / 13);
+  f(reach.within1 / 5);
+}
+
+function vertexPips(s: GameState, v: number): number {
+  let n = 0;
+  for (const hid of s.board.vertices[v].hexes) {
+    const h = s.board.hexes[hid];
+    if (h.terrain !== 'desert' && h.token) n += PIPS[h.token];
+  }
+  return n;
+}
+
+/** Best free settlement spot (dice pips) reachable with 0, at most 1 and at most 2 new roads; opponent roads and buildings block the way. */
+function reachableSpots(s: GameState, p: PlayerId) {
+  const nv = s.board.vertices.length;
+  const dist = new Int8Array(nv).fill(99);
+  const queue: number[] = [];
+  for (const eid in s.roads) {
+    if (s.roads[eid] !== p) continue;
+    const e = s.board.edges[+eid];
+    for (const v of [e.a, e.b]) if (dist[v] !== 0) ((dist[v] = 0), queue.push(v));
+  }
+  for (const vid in s.buildings) if (s.buildings[vid].owner === p && dist[+vid] !== 0) ((dist[+vid] = 0), queue.push(+vid));
+  for (let qi = 0; qi < queue.length; qi++) {
+    const v = queue[qi];
+    const b = s.buildings[v];
+    if (b && b.owner !== p) continue;
+    for (const eid of s.board.vertices[v].edges) {
+      const owner = s.roads[eid];
+      if (owner !== undefined && owner !== p) continue;
+      const e = s.board.edges[eid];
+      const w = e.a === v ? e.b : e.a;
+      const d = dist[v] + (owner === p ? 0 : 1);
+      if (d <= 2 && d < dist[w]) {
+        dist[w] = d;
+        queue.push(w);
+      }
+    }
+  }
+  const best = [0, 0, 0];
+  let within1 = 0;
+  for (let v = 0; v < nv; v++) {
+    if (dist[v] > 2 || !vertexFree(s, v)) continue;
+    const pips = vertexPips(s, v);
+    for (let d = dist[v]; d <= 2; d++) best[d] = Math.max(best[d], pips);
+    if (dist[v] <= 1) within1++;
+  }
+  return { best, within1 };
 }
 
 export function stateFeatures(s: GameState, viewer: PlayerId): Float64Array {
