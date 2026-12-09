@@ -24,7 +24,7 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 | Records & replay | `src/engine/record.ts` | A game = seed + rules + players + action list. Replaying is exact, which drives the replay viewer, the log, the move review and (later) multiplayer sync. |
 | Rules config | `src/engine/config.ts` | Board radius, tile mix, number tokens, yield per tile, costs, deck, ports, VP target, discard limit, player count. `BIG_ISLAND_RULES` is an example variant. `validateRules` checks a config. |
 | Themes | `src/themes/theme.ts` | Names, icons, colours, optional tile images, music loop and SFX. Swap or add a theme without touching rules. |
-| Bots | `src/bots/` | `Bot` interface (`chooseAction`). `HardBot`: evaluation-driven search with trade lookahead, expected-value steals and dev draws, 1:1 trade offers. Add personalities / RL bots by implementing `Bot`. |
+| Bots | `src/bots/` | `Bot` interface (`chooseAction`). `HardBot`: evaluation-driven search with trade lookahead, expected-value steals and dev draws, 1:1 trade offers. `LearnedBot` (`learned.ts`): HardBot with evaluator parameters from `weights/tuned-params.json`, tuned by self-play. `EvolvedBot`: HardBot whose evaluator is a linear model over raw per-player features (`features.ts`, `model.ts`), weights in `weights/evolved.json`, evolved from zero. Each seat's bot kind is stored in the game record (`PlayerSpec.bot`). |
 | Evaluation | `src/bots/eval.ts` | One position evaluator, in VP-equivalent points, shared by the bot and the review so "best move" means the same in both. |
 | Luck stats | `src/analysis/luck.ts` | Dice histogram vs expected and a fairness verdict; per player cards from rolls vs expected from their placements, early-roll weighted luck, luck percentile, robber blocks, steals, discards, per-number hits. |
 | Building ROI | `src/analysis/roi.ts` | Per settlement/city: cost, cards produced vs expected, payback in rolls (cities count only the upgrade's extra). |
@@ -40,6 +40,21 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 - `node scripts/e2e-{trade,resume,tips,music,info,auto}.mjs`: focused UI checks (same server).
 - `node scripts/e2e-watch.mjs <dir>` with a server on 127.0.0.1:5174: watches a bots-only game (dice, sea ripple, pause/step/to-the-end, report perspective).
 - `node scripts/e2e-full.mjs <dir>` with `npx vite preview --port 5174` running: plays a whole game as the human through the UI and checks the report and history.
+
+## Training bots
+
+The scripts are bundled with rolldown and run in Node worker threads (one per core):
+
+```
+npx rolldown scripts/train/tune.ts -o dist-train/tune.mjs -f esm -p node
+node dist-train/tune.mjs --out=tune-league --league=1 --threads=9 --deadline=<ISO time>
+node dist-train/tune.mjs --validate=src/bots/weights/tuned-params.json --evalGames=1600 --seedBase=<unused seed range>
+```
+
+- `scripts/train/tune.ts`: evolution strategy over the 42 numbers in `DEFAULT_EVAL_PARAMS`, as log-multipliers. Each step plays 16 antithetic candidates on the same seeds; the reward is winning. Add `--league=1` and the opponents are drawn from Hard plus frozen snapshots of the bot itself. `--validate` (with optional `--oppParams`) measures one parameter set on fresh seeds.
+- `scripts/train/evolve.ts`: from-scratch evolution of the raw-feature linear evaluator. Four different candidates play each game; fitness is final VP / 10 plus 1 for a win. It also has `--validate`.
+- `scripts/train/train.ts`: value-network experiment (softmax win-probability model, cross-entropy on self-play outcomes). It predicts winners well but plays badly, because it learns correlations such as "players holding cards win" and then hoards; it is kept for later work.
+- Only quote numbers measured on seeds the trainer never saw: in-loop evaluations reuse the same seeds and pick the best, so they read about 4 points high. Training writes to `tune-*`, `evolve-out`, `train-out*` and `train-data`, all git-ignored.
 
 ## Naming
 
