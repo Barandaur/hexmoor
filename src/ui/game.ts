@@ -326,13 +326,16 @@ export class GameScreen {
     const s = this.state;
     const p = s.players[id];
     const t = this.o.theme;
-    const vp = id === this.o.human ? totalVP(s, id) : publicVP(s, id);
+    const reveal = s.phase === 'gameOver' || id === this.o.human;
+    const vp = reveal ? totalVP(s, id) : publicVP(s, id);
+    const shown = publicVP(s, id);
+    const hidden = id !== this.o.human && s.phase === 'gameOver' && vp !== shown;
     const active = actor(s) === id;
     return h(
       'div',
       { class: `pcard${active ? ' active' : ''}`, style: `--pc:${t.colors.players[id]}` },
       h('div', { class: 'pname' }, p.name),
-      h('div', { class: 'pvp' }, `${vp} VP`),
+      h('div', { class: 'pvp', 'data-tip': hidden ? `${vp - shown} hidden victory point card${vp - shown > 1 ? 's' : ''} revealed` : undefined }, hidden ? `${vp} VP (${shown} VP)` : `${vp} VP`),
       h(
         'div',
         { class: 'pstats', 'data-tip': `🂠 resource cards in hand · 🃏 development cards · 🛡 ${t.names.dev.knight}s played · 🛤 longest ${t.names.road.toLowerCase()}` },

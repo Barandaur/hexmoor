@@ -2,7 +2,7 @@ import { describeAction, describeVertex } from '../analysis/describe';
 import { luckReport, type LuckReport } from '../analysis/luck';
 import { reviewStep, summarize, type Grade, type MoveReview, type ReviewSummary } from '../analysis/review';
 import { buildingRoi, type BuildingRoi } from '../analysis/roi';
-import { totalVP } from '../engine/game';
+import { publicVP, totalVP } from '../engine/game';
 import { replay, type GameRecord, type ReplayStep } from '../engine/record';
 import type { Action } from '../engine/types';
 import { insights, loadHistory, saveFinishedGame, type GameSummary } from '../store/history';
@@ -171,7 +171,7 @@ export class PostGameScreen {
           .map((p) => ({ p, vp: totalVP(final, p.id) }))
           .sort((a, b) => b.vp - a.vp)
           .map(({ p, vp }) =>
-            h('tr', {}, h('td', {}, h('i', { class: 'dot', style: `background:${t.colors.players[p.id]}` }), p.name, final.winner === p.id ? ' 🏆' : ''), h('td', {}, `${vp} VP`)),
+            h('tr', {}, h('td', {}, h('i', { class: 'dot', style: `background:${t.colors.players[p.id]}` }), p.name, final.winner === p.id ? ' 🏆' : ''), h('td', {}, publicVP(final, p.id) !== vp ? `${vp} VP (${publicVP(final, p.id)} VP)` : `${vp} VP`)),
           )
       : [];
     const s = this.summary;
