@@ -2,7 +2,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_EVAL_PARAMS, evaluate } from '../../src/bots/eval';
 import { HardBot } from '../../src/bots/hard';
+import tuned from '../../src/bots/weights/tuned-params.json';
 import { DE, DP, DG, DV, backward, encodeRaw, forward, initRawNet, rawEvaluator, type RawInput, type RawNet } from '../../src/bots/raw';
 import type { Bot } from '../../src/bots/types';
 import { actor, applyAction, createGame, legalActions, totalVP } from '../../src/engine/game';
@@ -20,6 +22,7 @@ interface Job {
   epsilon: number;
   sampleProb: number;
   maxActions: number;
+  mix?: number;
 }
 
 interface GameOut {
@@ -41,14 +44,20 @@ function play(job: Job, seed: number): GameOut {
   const me = new HardBot(rawEvaluator(job.net));
   const netSeat = seed % NP;
   const other: Bot = job.opp ? new HardBot(rawEvaluator(job.opp)) : new HardBot();
-  const bots = Array.from({ length: NP }, (_, i) => (job.kind === 'selfplay' || i === netSeat ? me : other));
+  const learned = new HardBot(evaluate, { ...DEFAULT_EVAL_PARAMS, ...tuned });
+  const mix = job.mix ?? 1;
+  const bots: Bot[] = Array.from({ length: NP }, (_, i) => {
+    if (job.kind === 'eval') return i === netSeat ? me : other;
+    if (i === netSeat || rand.next() < mix) return me;
+    return rand.next() < 0.5 ? other : learned;
+  });
   let s = createGame(seed, bots.map((_, i) => ({ name: `P${i}`, isBot: true })));
   const inputs: RawInput[] = [];
   const viewers: number[] = [];
   const probs: number[] = [];
   for (let i = 0; i < job.maxActions && s.phase !== 'gameOver'; i++) {
     const p = actor(s);
-    if (job.kind === 'selfplay' && rand.next() < job.sampleProb) {
+    if (job.kind === 'selfplay' && bots[p] === me && rand.next() < job.sampleProb) {
       const inp = encodeRaw(s, p);
       const pr = forward(job.net, inp).probs;
       inputs.push(inp);
@@ -224,9 +233,9 @@ async function main() {
 
   for (let r = +(args.startRound ?? 0); Date.now() < deadline; r++) {
     const t0 = Date.now();
-    const epsilon = Math.max(0.03, 0.15 * 0.97 ** r);
+    const epsilon = Math.max(+(args.minEps ?? 0.03), +(args.eps0 ?? 0.15) * 0.97 ** r);
     const seeds = Array.from({ length: games }, (_, i) => 50_000_000 + r * 10_000 + i);
-    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500) }, seeds, threads);
+    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1) }, seeds, threads);
     const fresh = res.flatMap((g) => tdSamples(g, lambda));
     replay = [...replay.slice(-fresh.length), ...fresh];
     const t1 = Date.now();
