@@ -2,6 +2,8 @@ import { DEFAULT_EVAL_PARAMS, evaluate, type EvalParams } from './eval';
 import { HardBot } from './hard';
 import { evolvedModel, learnedEvaluator } from './model';
 import evolved from './weights/evolved.json';
+import { rawEvaluator, type RawNet } from './raw';
+import rawNet from './weights/raw.json';
 import tuned from './weights/tuned-params.json';
 import type { Bot } from './types';
 
@@ -17,7 +19,16 @@ export const BOT_KINDS: [string, string][] = [
   ['hard', 'Hard (hand-tuned)'],
   ['learned', 'Learned (trained by self-play)'],
   ['evolved', 'Evolved (from scratch, no hand-tuning)'],
+  ['raw', 'Self-taught (sees only the raw board)'],
 ];
+
+export class RawBot extends HardBot {
+  override id = 'raw';
+  override label = 'Self-taught';
+  constructor(net: RawNet = rawNet as RawNet) {
+    super(rawEvaluator(net));
+  }
+}
 
 export class EvolvedBot extends HardBot {
   override id = 'evolved';
@@ -30,5 +41,6 @@ export class EvolvedBot extends HardBot {
 export function makeBot(kind: string | undefined): Bot {
   if (kind === 'learned') return new LearnedBot();
   if (kind === 'evolved') return new EvolvedBot();
+  if (kind === 'raw') return new RawBot();
   return new HardBot();
 }

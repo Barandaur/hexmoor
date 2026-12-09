@@ -202,7 +202,7 @@ function bots(rec: GameRecord): Record<number, Bot> {
   return out;
 }
 
-const botLabel = (kind: string) => (kind === 'learned' ? 'Learned' : kind === 'evolved' ? 'Evolved' : 'Hard');
+const botLabel = (kind: string) => ({ learned: 'Learned', evolved: 'Evolved', raw: 'Self-taught' })[kind] ?? 'Hard';
 
 function startGame(rec: GameRecord, spectator = false) {
   applyTheme(theme());
