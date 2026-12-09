@@ -202,7 +202,7 @@ function bots(rec: GameRecord): Record<number, Bot> {
   return out;
 }
 
-const botLabel = (kind: string) => (kind === 'learned' ? 'Learned' : 'Hard');
+const botLabel = (kind: string) => (kind === 'learned' ? 'Learned' : kind === 'evolved' ? 'Evolved' : 'Hard');
 
 function startGame(rec: GameRecord, spectator = false) {
   applyTheme(theme());
@@ -243,7 +243,11 @@ function watchBots() {
   const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli', 'Fenn'];
   const kinds = Array.from({ length: rules.playerCount }, (_, i) =>
-    settings.watchMix === 'mixed' ? (i % 2 === 0 ? 'learned' : 'hard') : settings.watchMix,
+    settings.watchMix === 'mixed'
+      ? (i % 2 === 0 ? 'learned' : 'hard')
+      : settings.watchMix === 'all'
+        ? (['learned', 'evolved', 'hard'] as const)[i % 3]
+        : settings.watchMix,
   );
   const players = kinds.map((k, i) => ({ name: `${names[i]} (${botLabel(k)})`, isBot: true, bot: k }));
   startGame(newRecord((Math.random() * 2 ** 32) >>> 0, players, rules), true);
@@ -346,7 +350,7 @@ function home() {
             'label',
             {},
             'Watch bots: who plays',
-            select(settings.watchMix, [['mixed', 'Learned vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
+            select(settings.watchMix, [['mixed', 'Learned vs Hard'], ['all', 'Learned vs Evolved vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
           ),
           h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
           h('label', {}, 'Theme', select(settings.themeId, THEMES.map((x) => [x.id, x.title]), (v) => ((settings.themeId = v), saveSettings(), home()))),

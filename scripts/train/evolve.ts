@@ -4,29 +4,14 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { FEATURE_NAMES, N_FEATURES } from '../../src/bots/features';
 import { HardBot } from '../../src/bots/hard';
-import { learnedEvaluator, type ValueModelWeights } from '../../src/bots/model';
+import { RAW_FEATURES, learnedEvaluator, linearModel } from '../../src/bots/model';
 import type { Bot } from '../../src/bots/types';
 import { actor, applyAction, createGame, totalVP } from '../../src/engine/game';
 import { Rng } from '../../src/engine/rng';
 
 const NP = 4;
-const RAW = FEATURE_NAMES.map((n) => !/^h[A-Z]/.test(n));
+const RAW = RAW_FEATURES;
 const MAX_ACTIONS = 4000;
-
-export function linearModel(w: number[]): ValueModelWeights {
-  return {
-    nIn: N_FEATURES,
-    nHidden: 0,
-    mean: new Array(N_FEATURES).fill(0),
-    std: new Array(N_FEATURES).fill(1),
-    w1: [],
-    b1: [],
-    w2: [],
-    b2: 0,
-    lin: w.map((v, i) => (RAW[i] ? v : 0)),
-    alpha: 0,
-  };
-}
 
 interface Game {
   seed: number;

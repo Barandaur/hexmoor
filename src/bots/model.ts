@@ -66,3 +66,20 @@ export function learnedEvaluator(m: ValueModelWeights) {
     return WIN_POINTS * winProbs(m, stateFeatures(s, p), s.players.length)[p];
   };
 }
+
+export const RAW_FEATURES = FEATURE_NAMES.map((n) => !/^h[A-Z]/.test(n));
+
+export function linearModel(w: number[]): ValueModelWeights {
+  return {
+    nIn: N_FEATURES,
+    nHidden: 0,
+    mean: new Array(N_FEATURES).fill(0),
+    std: new Array(N_FEATURES).fill(1),
+    w1: [],
+    b1: [],
+    w2: [],
+    b2: 0,
+    lin: w.map((v, i) => (RAW_FEATURES[i] ? v : 0)),
+    alpha: 0,
+  };
+}
