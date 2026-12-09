@@ -260,7 +260,8 @@ function newGame(seedInput: string) {
   const players: { name: string; isBot: boolean; bot?: string }[] = [{ name: settings.name || 'You', isBot: false }];
   const kind = settings.opponents;
   for (let i = 1; i < rules.playerCount; i++) {
-    const k = kind === 'mixed' ? (i % 2 === 1 ? 'learned' : 'hard') : kind;
+    const k =
+      kind === 'mixed' ? (i % 2 === 1 ? 'learned' : 'hard') : kind === 'trio' ? (['learned', 'evolved', 'raw'] as const)[(i - 1) % 3] : kind;
     players.push({ name: `${names[i - 1]} (${botLabel(k)})`, isBot: true, bot: k });
   }
   const rec = newRecord(seed, players, rules);
@@ -344,7 +345,7 @@ function home() {
             'label',
             { 'data-tip': 'Learned bots play with a value model trained on thousands of self-play games.' },
             'Opponents',
-            select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)']], (v) => ((settings.opponents = v), saveSettings())),
+            select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)'], ['trio', 'One of each: Learned, Evolved, Self-taught']], (v) => ((settings.opponents = v), saveSettings())),
           ),
           h(
             'label',
