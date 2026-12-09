@@ -16,6 +16,8 @@ export interface GameRecord {
   seed: number;
   rules: RulesConfig;
   players: PlayerSpec[];
+  /** Seat that places and plays first; absent in records made before it was randomised. */
+  first?: number;
   actions: Action[];
   /** State after `snapshot.index` actions; resume loads this instead of replaying. */
   snapshot?: Checkpoint;
@@ -32,7 +34,7 @@ export interface ReplayStep {
   unknown?: boolean;
 }
 
-export function newRecord(seed: number, players: PlayerSpec[], rules: RulesConfig): GameRecord {
+export function newRecord(seed: number, players: PlayerSpec[], rules: RulesConfig, first?: number): GameRecord {
   return {
     version: 1,
     id: `${Date.now().toString(36)}-${seed.toString(36)}`,
@@ -40,6 +42,7 @@ export function newRecord(seed: number, players: PlayerSpec[], rules: RulesConfi
     seed,
     rules,
     players,
+    ...(first ? { first } : {}),
     actions: [],
   };
 }
@@ -57,7 +60,7 @@ export interface ReplayResult {
  * jumps to the next checkpoint or snapshot; steps in between are marked unknown.
  */
 export function replayRecord(rec: GameRecord): ReplayResult {
-  let s = createGame(rec.seed, rec.players, rec.rules);
+  let s = createGame(rec.seed, rec.players, rec.rules, rec.first ?? 0);
   const anchors = [...(rec.checkpoints ?? []), ...(rec.snapshot ? [rec.snapshot] : [])].sort((x, y) => x.index - y.index);
   const steps: ReplayStep[] = [];
   let unknown = 0;
@@ -102,5 +105,5 @@ export function replay(rec: GameRecord): ReplayStep[] {
 export function finalState(rec: GameRecord): GameState {
   if (rec.snapshot && rec.snapshot.index === rec.actions.length) return cloneState(rec.snapshot.state);
   const { steps } = replayRecord(rec);
-  return steps.length ? steps[steps.length - 1].after : createGame(rec.seed, rec.players, rec.rules);
+  return steps.length ? steps[steps.length - 1].after : createGame(rec.seed, rec.players, rec.rules, rec.first ?? 0);
 }

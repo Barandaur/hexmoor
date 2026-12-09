@@ -250,7 +250,7 @@ function watchBots() {
         : settings.watchMix,
   );
   const players = kinds.map((k, i) => ({ name: `${names[i]} (${botLabel(k)})`, isBot: true, bot: k }));
-  startGame(newRecord((Math.random() * 2 ** 32) >>> 0, players, rules), true);
+  startGame(newRecord((Math.random() * 2 ** 32) >>> 0, players, rules, Math.floor(Math.random() * players.length)), true);
 }
 
 function newGame(seedInput: string) {
@@ -264,7 +264,7 @@ function newGame(seedInput: string) {
       kind === 'mixed' ? (i % 2 === 1 ? 'learned' : 'hard') : kind === 'trio' ? (['learned', 'evolved', 'raw'] as const)[(i - 1) % 3] : kind;
     players.push({ name: `${names[i - 1]} (${botLabel(k)})`, isBot: true, bot: k });
   }
-  const rec = newRecord(seed, players, rules);
+  const rec = newRecord(seed, players, rules, Math.floor(Math.random() * players.length));
   saveInProgress(rec);
   startGame(rec);
 }

@@ -679,5 +679,5 @@ export class GameScreen {
 }
 
 function replayInitial(rec: GameRecord): GameState {
-  return createGame(rec.seed, rec.players, rec.rules);
+  return createGame(rec.seed, rec.players, rec.rules, rec.first ?? 0);
 }

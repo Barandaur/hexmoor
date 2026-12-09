@@ -128,6 +128,25 @@ describe('full games', () => {
     expect(finalState(record).winner).toBe(state.winner);
   }, 120_000);
 
+  it('a record with a later first player starts setup and play with that seat and replays exactly', async () => {
+    const { actor, applyAction, createGame } = await import('../src/engine/game');
+    const { newRecord } = await import('../src/engine/record');
+    const specs = [0, 1, 2, 3].map((i) => ({ name: `P${i}`, isBot: true }));
+    const rec = newRecord(21, specs, STANDARD_RULES, 2);
+    let s = createGame(21, specs, STANDARD_RULES, 2);
+    expect(actor(s)).toBe(2);
+    let firstRoller: number | null = null;
+    for (let i = 0; i < 5000 && s.phase !== 'gameOver'; i++) {
+      const p = actor(s);
+      if (firstRoller === null && s.phase === 'roll') firstRoller = p;
+      const a = bots[p].chooseAction(s, p);
+      s = applyAction(s, a).state;
+      rec.actions.push(a);
+    }
+    expect(firstRoller).toBe(2);
+    expect(finalState(rec).winner).toBe(s.winner);
+  }, 120_000);
+
   it('runs a non-standard rules preset', () => {
     const { state } = simulate(5, bots, BIG_ISLAND_RULES);
     expect(state.phase).toBe('gameOver');

@@ -23,7 +23,7 @@ export interface PlayerSpec {
   bot?: string;
 }
 
-export function createGame(seed: number, players: PlayerSpec[], config: RulesConfig = STANDARD_RULES): GameState {
+export function createGame(seed: number, players: PlayerSpec[], config: RulesConfig = STANDARD_RULES, first = 0): GameState {
   const errs = validateRules(config);
   if (errs.length) throw new Error('Invalid rules: ' + errs.join('; '));
   const rng = new Rng(seed >>> 0);
@@ -33,7 +33,8 @@ export function createGame(seed: number, players: PlayerSpec[], config: RulesCon
     for (let i = 0; i < n; i++) devDeck.push(card);
   rng.shuffle(devDeck);
   const n = players.length;
-  const setupOrder = [...Array(n).keys(), ...[...Array(n).keys()].reverse()];
+  const seats = [...Array(n).keys()].map((i) => (first + i) % n);
+  const setupOrder = [...seats, ...[...seats].reverse()];
   const bank = emptyBag();
   for (const r of RESOURCES) bank[r] = config.bankPerResource;
   const robberHex = board.hexes.find((h) => h.terrain === 'desert')?.id ?? 0;
@@ -59,7 +60,7 @@ export function createGame(seed: number, players: PlayerSpec[], config: RulesCon
     bank,
     devDeck,
     phase: 'setupSettlement',
-    current: 0,
+    current: setupOrder[0],
     turn: 0,
     setupOrder,
     setupIndex: 0,
@@ -382,9 +383,9 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
       s.setupIndex++;
       if (s.setupIndex >= s.setupOrder.length) {
         s.phase = 'roll';
-        s.current = 0;
+        s.current = s.setupOrder[0];
         s.turn = 1;
-        ev.push({ type: 'turnStarted', player: 0, turn: 1 });
+        ev.push({ type: 'turnStarted', player: s.current, turn: 1 });
       } else {
         s.current = s.setupOrder[s.setupIndex];
         s.phase = 'setupSettlement';
