@@ -1,5 +1,5 @@
 import { describeAction, describeVertex } from '../analysis/describe';
-import { luckReport, type LuckReport } from '../analysis/luck';
+import { EARLY_DEV_ROLLS, luckReport, type LuckReport } from '../analysis/luck';
 import { reviewStep, summarize, type Grade, type MoveReview, type ReviewSummary } from '../analysis/review';
 import { buildingRoi, type BuildingRoi } from '../analysis/roi';
 import { publicVP, totalVP } from '../engine/game';
@@ -242,6 +242,11 @@ export class PostGameScreen {
         ? null
         : `☁ ${t.names.robber} pressure: it sat on your tiles for ${me.fogRolls} of ${L.totalRolls} rolls (${me.fogRollsLeading} of them while you led on points) and blocked ${me.blockedByRobber} card${me.blockedByRobber === 1 ? '' : 's'}. ` +
           `Where opponents put it is their choice, not luck, so it is left out of the luck percentile.`;
+    const progressNames = `${t.names.dev.monopoly}, ${t.names.dev.yearOfPlenty} or ${t.names.dev.roadBuilding}`;
+    const devLine = me.earlyDevDraws
+      ? `🃏 Early development cards: you bought ${me.earlyDevDraws} in the first ${EARLY_DEV_ROLLS} rolls, and ${me.earlyProgress} ${me.earlyProgress === 1 ? 'was' : 'were'} ${progressNames} (expected ${me.earlyProgressExpected.toFixed(1)} from what was left in the deck)` +
+        `${me.earlyProgress > me.earlyProgressExpected + 0.5 ? ': lucky draws' : me.earlyProgress + 0.5 < me.earlyProgressExpected ? ': unlucky draws' : ''}.`
+      : null;
     return h(
       'div',
       {},
@@ -260,6 +265,7 @@ export class PostGameScreen {
       ),
       pressure ? h('p', {}, pressure) : null,
       me.fogRolls ? h('p', {}, fogLine) : null,
+      devLine ? h('p', {}, devLine) : null,
       h(
         'div',
         { class: 'awards' },
@@ -283,9 +289,9 @@ export class PostGameScreen {
         h(
           'table',
           { class: 'tbl' },
-          h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} hits / exp.`), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded')),
+          h('tr', {}, h('th', {}, 'Player'), h('th', {}, 'Cards vs exp.'), h('th', {}, 'Dice only'), h('th', {}, 'Luck pct'), h('th', {}, `${t.names.robber} hits / exp.`), h('th', {}, `${t.names.robber} blocked`), h('th', {}, 'Stolen from'), h('th', {}, 'Discarded'), h('th', {}, `Early progress cards / exp.`)),
           ...L.players.map((p) =>
-            h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, sign(p.diceLuckCards)), h('td', {}, `${p.percentile}`), h('td', {}, `${p.fogHits} / ${p.fogExpectedHits.toFixed(1)}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded))),
+            h('tr', {}, h('td', {}, this.name(p.player)), h('td', {}, `${p.actualCards} / ${p.expectedCards.toFixed(1)}`), h('td', {}, sign(p.diceLuckCards)), h('td', {}, `${p.percentile}`), h('td', {}, `${p.fogHits} / ${p.fogExpectedHits.toFixed(1)}`), h('td', {}, String(p.blockedByRobber)), h('td', {}, String(p.stolenFrom)), h('td', {}, String(p.discarded)), h('td', {}, p.earlyDevDraws ? `${p.earlyProgress} of ${p.earlyDevDraws} / ${p.earlyProgressExpected.toFixed(1)}` : '–')),
           ),
         ),
       ),

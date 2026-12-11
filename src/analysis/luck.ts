@@ -44,7 +44,14 @@ export interface PlayerLuck {
   /** Rolls made while this player had the most public VP (ties count), and how many of those had the robber on their tiles. */
   rollsLeading: number;
   fogRollsLeading: number;
+  /** Development cards bought before the 16th roll, how many were progress cards (Monopoly, Year of Plenty, Road Building), and the expectation from the deck left at each draw. */
+  earlyDevDraws: number;
+  earlyProgress: number;
+  earlyProgressExpected: number;
 }
+
+export const EARLY_DEV_ROLLS = 16;
+const PROGRESS = new Set(['monopoly', 'yearOfPlenty', 'roadBuilding']);
 
 export interface LuckReport {
   rollCounts: Record<number, number>;
@@ -87,6 +94,9 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
     fogExpectedHits: 0,
     rollsLeading: 0,
     fogRollsLeading: 0,
+    earlyDevDraws: 0,
+    earlyProgress: 0,
+    earlyProgressExpected: 0,
   }));
 
   rollSteps.forEach((st, idx) => {
@@ -139,7 +149,19 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
     }
   });
 
+  let rollsSoFar = 0;
   for (const st of steps) {
+    if (st.action?.type === 'roll') rollsSoFar++;
+    if (st.action?.type === 'buyDev' && rollsSoFar <= EARLY_DEV_ROLLS) {
+      const bought = st.events.find((e) => e.type === 'boughtDev');
+      const deck = st.before.devDeck;
+      if (bought && bought.type === 'boughtDev' && deck.length) {
+        const a = acc[bought.player];
+        a.earlyDevDraws++;
+        a.earlyProgressExpected += deck.filter((c) => PROGRESS.has(c)).length / deck.length;
+        if (PROGRESS.has(bought.card)) a.earlyProgress++;
+      }
+    }
     for (const ev of st.events) {
       if (ev.type === 'blocked') acc[ev.player].blocked += ev.amount;
       if (ev.type === 'stole') {
@@ -185,6 +207,9 @@ export function luckReport(steps: ReplayStep[]): LuckReport {
         fogExpectedHits: a.fogExpectedHits,
         rollsLeading: a.rollsLeading,
         fogRollsLeading: a.fogRollsLeading,
+        earlyDevDraws: a.earlyDevDraws,
+        earlyProgress: a.earlyProgress,
+        earlyProgressExpected: a.earlyProgressExpected,
         numbers: [...a.numbers.entries()]
           .map(([total, v]) => ({ total, ...v }))
           .sort((x, y) => x.total - y.total),

@@ -183,8 +183,13 @@ export function renderBoard(state: GameState, theme: Theme, t: BoardTargets = {}
     if (t.markBest?.vertex === v.id) svg.append(s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 15, fill: 'none', stroke: '#3ddc84', 'stroke-width': 4 }));
     if (t.markPlayed?.vertex === v.id) svg.append(s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 12, fill: 'none', stroke: '#ff6b6b', 'stroke-width': 3, 'stroke-dasharray': '4 3' }));
     if (t.vertices?.has(v.id)) {
-      svg.append(s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 8, fill: '#fff', opacity: 0.75, class: 'pulse' }));
-      svg.append(s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 18, fill: 'transparent', class: 'target', onclick: () => t.onVertex?.(v.id) }));
+      const heat = t.heat?.get(v.id);
+      svg.append(
+        heat
+          ? s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 13, fill: 'none', stroke: '#fff', 'stroke-width': 2.5, opacity: 0.9, class: 'pulse' })
+          : s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 8, fill: '#fff', opacity: 0.75, class: 'pulse' }),
+      );
+      svg.append(s('circle', { cx: v.x * SCALE, cy: v.y * SCALE, r: 18, fill: 'transparent', class: 'target', ...(heat ? { 'data-tip': heat.tip } : {}), onclick: () => t.onVertex?.(v.id) }));
     }
   }
   return svg;

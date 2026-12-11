@@ -251,6 +251,10 @@ export class GameScreen {
     const legal = !this.spectating && actor(s) === this.o.human ? legalActions(s) : [];
     const targets = this.targets(legal);
     if (this.showInfo && !targets.vertices) targets.heat = cornerHeat(s, t);
+    else if (targets.vertices && (s.phase === 'setupSettlement' || this.mode === 'settlement')) {
+      const heat = cornerHeat(s, t);
+      targets.heat = new Map([...heat].filter(([v]) => targets.vertices!.has(v)));
+    }
     this.playersEl.replaceChildren(...s.players.map((p) => this.playerCard(p.id)));
     const board = renderBoard(s, t, targets, { liveSea: true });
     this.boardHost.replaceChildren(board);
