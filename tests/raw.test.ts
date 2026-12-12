@@ -4,12 +4,12 @@ import { backward, encodeRaw, forward, initRawNet, type RawNet } from '../src/bo
 import { Rng } from '../src/engine/rng';
 import { simulate } from '../src/engine/simulate';
 
-it.each([false, true])('raw network gradients match finite differences (message passing %s)', (mp) => {
+it.each([[false, false], [true, false], [false, true]])('raw network gradients match finite differences (message passing %s, facts %s)', (mp, facts) => {
   const r = new Rng(5);
-  const net = initRawNet(16, () => r.next(), mp);
+  const net = initRawNet(16, () => r.next(), mp, facts);
   net.w2 = net.w2.map(() => r.next() - 0.5);
   const { state } = simulate(3, [new HardBot(), new HardBot(), new HardBot(), new HardBot()], undefined, 300);
-  const inp = encodeRaw(state, 1);
+  const inp = encodeRaw(state, 1, net.nf ?? 0);
   const target = [0.1, 0.6, 0.2, 0.1];
   const zero = (): RawNet => ({ ...net, wv: net.wv.map(() => 0), bv: net.bv.map(() => 0), we: net.we.map(() => 0), be: net.be.map(() => 0), w1: net.w1.map(() => 0), b1: net.b1.map(() => 0), w2: net.w2.map(() => 0), b2: net.b2.map(() => 0), wm: net.wm?.map(() => 0), bm: net.bm?.map(() => 0) });
   const grad = zero();
@@ -19,7 +19,7 @@ it.each([false, true])('raw network gradients match finite differences (message 
     return -target.reduce((a, t, i) => a + t * Math.log(p[i]), 0);
   };
   for (const key of ['wv', 'we', 'w1', 'w2', 'bv', 'b1', 'wm', 'bm'] as const) {
-    for (const idx of [0, 7, 19, 30]) {
+    for (const idx of [0, 7, 19, 30, ...(key === 'w1' ? [140, 300] : [])]) {
       const arr = net[key];
       if (!arr) continue;
       if (idx >= arr.length) continue;
@@ -33,4 +33,13 @@ it.each([false, true])('raw network gradients match finite differences (message 
       expect(Math.abs(num - grad[key]![idx])).toBeLessThan(1e-3 + 1e-2 * Math.abs(num));
     }
   }
+});
+
+it('facts and pruning keep a full game legal', async () => {
+  const { stateFacts, N_FACTS } = await import('../src/bots/facts');
+  const bots = [0, 1, 2, 3].map(() => new HardBot(undefined, undefined, true));
+  const { state } = simulate(11, bots, undefined, 3000);
+  const f = stateFacts(state, 0);
+  expect(f.length).toBe(4 * N_FACTS);
+  expect(f.every((x) => Number.isFinite(x))).toBe(true);
 });

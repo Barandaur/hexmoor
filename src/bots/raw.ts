@@ -1,5 +1,6 @@
 import { publicVP, totalVP, vertexFree } from '../engine/game';
 import { PIPS } from '../engine/rng';
+import { N_FACTS, stateFacts } from './facts';
 import { DEV_CARDS, type GameState, type PlayerId, RESOURCES, bagTotal } from '../engine/types';
 
 export const DV = 24;
@@ -21,9 +22,10 @@ export interface RawNet {
   b2: number[];
   wm?: number[];
   bm?: number[];
+  nf?: number;
 }
 
-export const globalDim = () => EV + EE + 4 * DP + DG;
+export const globalDim = (net?: { nf?: number }) => EV + EE + 4 * DP + DG + 4 * (net?.nf ?? 0);
 
 export interface RawInput {
   nv: number;
@@ -37,7 +39,7 @@ export interface RawInput {
 const PORTS = ['generic', 'wood', 'brick', 'wool', 'grain', 'ore'] as const;
 
 /** The board and players as seen by `viewer`; seats are relative (0 = viewer, then turn order). Opponents' hidden cards are never read. */
-export function encodeRaw(s: GameState, viewer: PlayerId): RawInput {
+export function encodeRaw(s: GameState, viewer: PlayerId, nf = 0): RawInput {
   const n = s.players.length;
   const rel = (o: PlayerId) => (o - viewer + n) % n;
   const nv = s.board.vertices.length;
@@ -81,7 +83,7 @@ export function encodeRaw(s: GameState, viewer: PlayerId): RawInput {
     e[o + 5] = free / 2;
     e[o + 6] = pips / 20;
   }
-  const g = new Float32Array(4 * DP + DG);
+  const g = new Float32Array(4 * DP + DG + 4 * nf);
   for (const pl of s.players) {
     const r = rel(pl.id);
     if (r > 3) continue;
@@ -107,14 +109,24 @@ export function encodeRaw(s: GameState, viewer: PlayerId): RawInput {
   g[go] = Math.min(1, s.turn / 120);
   g[go + 1] = s.phase === 'setupSettlement' || s.phase === 'setupRoad' ? 1 : 0;
   g[go + 2] = s.robberHex >= 0 && s.board.hexes[s.robberHex]?.terrain !== 'desert' ? 1 : 0;
+  if (nf) {
+    const facts = stateFacts(s, viewer);
+    for (const pl of s.players) {
+      const r = rel(pl.id);
+      if (r > 3) continue;
+      for (let j = 0; j < nf; j++) g[go + DG + r * nf + j] = facts[pl.id * N_FACTS + j];
+    }
+  }
   return { nv, ne, v, e, g, nbr: s.board.vertices.map((x) => x.neighbors) };
 }
 
-export function initRawNet(hidden: number, rand: () => number, messagePassing = false): RawNet {
+export function initRawNet(hidden: number, rand: () => number, messagePassing = false, facts = false): RawNet {
   const u = (n: number, fanIn: number) => Array.from({ length: n }, () => ((rand() * 2 - 1) * Math.sqrt(3)) / Math.sqrt(fanIn));
-  const G = globalDim();
+  const nf = facts ? N_FACTS : 0;
+  const G = globalDim({ nf });
   return {
     hidden,
+    ...(nf ? { nf } : {}),
     wv: u(EV * DV, DV),
     bv: new Array(EV).fill(0),
     we: u(EE * DE, DE),
@@ -140,7 +152,7 @@ export interface Forward {
 
 export function forward(net: RawNet, inp: RawInput): Forward {
   const H = net.hidden;
-  const G = globalDim();
+  const G = globalDim(net);
   const hv0 = new Float32Array(inp.nv * EV);
   const he = new Float32Array(inp.ne * EE);
   const x = new Float32Array(G);
@@ -207,7 +219,7 @@ export function forward(net: RawNet, inp: RawInput): Forward {
 
 export function backward(net: RawNet, inp: RawInput, f: Forward, target: number[], grad: RawNet): number {
   const H = net.hidden;
-  const G = globalDim();
+  const G = globalDim(net);
   let loss = 0;
   const dlog = f.probs.map((p, r) => {
     if (target[r] > 0) loss -= target[r] * Math.log(Math.max(1e-9, p));
@@ -286,6 +298,6 @@ export function backward(net: RawNet, inp: RawInput, f: Forward, target: number[
 export function rawEvaluator(net: RawNet) {
   return (s: GameState, p: PlayerId): number => {
     if (s.winner !== null) return s.winner === p ? 1e6 : -1e6;
-    return 1000 * forward(net, encodeRaw(s, p)).probs[0];
+    return 1000 * forward(net, encodeRaw(s, p, net.nf ?? 0)).probs[0];
   };
 }

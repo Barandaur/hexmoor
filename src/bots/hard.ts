@@ -1,6 +1,7 @@
 import { applyAction, cloneState, hasBag, legalActions, MAX_OFFERS_PER_TURN, publicVP } from '../engine/game';
 import { type Action, type GameState, type PlayerId, type Resource, type ResourceBag, RESOURCES, bagOf, bagTotal } from '../engine/types';
 import { evaluate, withEvalParams, type EvalParams, type Evaluator } from './eval';
+import { pruneActions } from './prune';
 import { scoreActions } from './search';
 import type { Bot } from './types';
 
@@ -16,6 +17,7 @@ export class HardBot implements Bot {
   constructor(
     protected ev: Evaluator = evaluate,
     protected params?: EvalParams,
+    protected prune = false,
   ) {}
 
   chooseAction(s: GameState, p: PlayerId): Action {
@@ -23,7 +25,8 @@ export class HardBot implements Bot {
   }
 
   private decide(s: GameState, p: PlayerId): Action {
-    const actions = legalActions(s);
+    const legal = legalActions(s);
+    const actions = this.prune ? pruneActions(s, p, legal) : legal;
     if (actions.length === 1) return actions[0];
     if (s.phase === 'roll') return this.rollPhase(s, p, actions);
     if (s.phase === 'tradeResponse') return this.respond(s, p);

@@ -1,4 +1,5 @@
 import { FEATURE_NAMES, N_FEATURES, stateFeatures } from './features';
+import { N_FACTS, stateFacts } from './facts';
 import type { GameState, PlayerId } from '../engine/types';
 
 export interface ValueModelWeights {
@@ -99,4 +100,29 @@ export const mlpVectorLength = (nHidden: number) => N_FEATURES + nHidden * N_FEA
 /** Evolved weights are either a plain linear weight list or { nHidden, v } for the small network. */
 export function evolvedModel(w: number[] | { nHidden: number; v: number[] }): ValueModelWeights {
   return Array.isArray(w) ? linearModel(w) : mlpFromVector(w.v, w.nHidden);
+}
+
+export const factsVectorLength = (nHidden: number) => N_FACTS + nHidden * N_FACTS + 2 * nHidden;
+
+export function factsModel(v: number[], nHidden: number): ValueModelWeights {
+  const F = N_FACTS;
+  return {
+    nIn: F,
+    nHidden,
+    mean: new Array(F).fill(0),
+    std: new Array(F).fill(1),
+    lin: v.slice(0, F),
+    w1: v.slice(F, F + nHidden * F),
+    b1: v.slice(F + nHidden * F, F + nHidden * F + nHidden),
+    w2: v.slice(F + nHidden * F + nHidden, F + nHidden * F + 2 * nHidden),
+    b2: 0,
+    alpha: 0,
+  };
+}
+
+export function factsEvaluator(m: ValueModelWeights) {
+  return (s: GameState, p: PlayerId): number => {
+    if (s.winner !== null) return s.winner === p ? 1e6 : -1e6;
+    return WIN_POINTS * winProbs(m, stateFacts(s, p), s.players.length)[p];
+  };
 }
