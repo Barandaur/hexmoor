@@ -111,12 +111,22 @@ export class Fx {
     window.setTimeout(() => g.remove(), LIFETIME);
   }
 
-  /** Flies an icon from a board point to a DOM element (the receiving player's card). */
   fly(from: { x: number; y: number }, target: () => Element | null, icon: string, delay: number) {
     const ctm = this.svg.getScreenCTM();
-    const to = target();
-    if (!ctm || !to) return;
+    if (!ctm) return;
     const pt = new DOMPoint(from.x * SCALE, from.y * SCALE).matrixTransform(ctm);
+    this.flyFrom(pt, target, icon, delay);
+  }
+
+  flyBetween(source: Element | null, target: () => Element | null, icon: string, delay: number) {
+    if (!source) return;
+    const r = source.getBoundingClientRect();
+    this.flyFrom({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, target, icon, delay);
+  }
+
+  private flyFrom(pt: { x: number; y: number }, target: () => Element | null, icon: string, delay: number) {
+    const to = target();
+    if (!to) return;
     const r = to.getBoundingClientRect();
     const el = document.createElement('div');
     el.className = 'fly';

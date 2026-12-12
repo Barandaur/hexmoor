@@ -126,6 +126,7 @@ export class GameScreen {
 
   private dispatch(a: Action) {
     try {
+      const prev = this.state;
       const r = applyAction(this.state, a);
       this.state = r.state;
       this.o.record.actions.push(a);
@@ -145,6 +146,7 @@ export class GameScreen {
         if (ev.type === 'stole') this.o.audio.sfx('steal');
         if (ev.type === 'won') this.o.audio.sfx('win');
       }
+      if (!this.lastWasRoll && (this.rollAnimMs() > 0 || !this.spectating)) this.cardFlows(prev, a, r.events);
       this.toast = '';
       if (!this.spectating) saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record, this.state);
     } catch (e) {
@@ -170,6 +172,41 @@ export class GameScreen {
       if (this.destroyed || this.paused) return;
       this.dispatch(bot.chooseAction(this.state, p));
     }, wait);
+  }
+
+  /** Cards moving between players and the bank. A steal between two opponents shows a face-down card, since the table cannot see which resource moved. */
+  private cardFlows(prev: GameState, a: Action, events: GameEvent[]) {
+    const t = this.o.theme;
+    const card = (p: number) => () => this.playersEl.children[p] ?? null;
+    const bank = () => this.panelEl.querySelector('.bank-chip');
+    const moves: { from: () => Element | null; to: () => Element | null; icon: string }[] = [];
+    const bagMoves = (bag: Partial<Record<Resource, number>>, from: () => Element | null, to: () => Element | null) => {
+      for (const r of RESOURCES) for (let k = 0; k < (bag[r] ?? 0); k++) moves.push({ from, to, icon: t.icons[r] });
+    };
+    const costs = this.state.config.costs;
+    for (const ev of events) {
+      if (ev.type === 'produced') {
+        const hx = this.state.board.hexes[ev.hex];
+        for (let k = 0; k < ev.amount; k++) this.fx.fly(hx, card(ev.player), t.icons[ev.resource], 200 + moves.length * 110 + k * 120);
+      } else if (ev.type === 'built' && prev.phase === 'main') bagMoves(costs[ev.kind], card(ev.player), bank);
+      else if (ev.type === 'boughtDev') {
+        bagMoves(costs.dev, card(ev.player), bank);
+        moves.push({ from: bank, to: card(ev.player), icon: '🃏' });
+      } else if (ev.type === 'discarded') bagMoves(ev.cards, card(ev.player), bank);
+      else if (ev.type === 'traded') {
+        const other = ev.to === 'bank' ? bank : card(ev.to);
+        bagMoves(ev.give, card(ev.from), other);
+        bagMoves(ev.get, other, card(ev.from));
+      } else if (ev.type === 'stole') {
+        const seen = this.spectating || ev.thief === this.o.human || ev.victim === this.o.human;
+        moves.push({ from: card(ev.victim), to: card(ev.thief), icon: seen ? t.icons[ev.resource] : '🂠' });
+      } else if (ev.type === 'monopolized') {
+        for (const o of prev.players)
+          if (o.id !== ev.player) for (let k = 0; k < o.hand[ev.resource]; k++) moves.push({ from: card(o.id), to: card(ev.player), icon: t.icons[ev.resource] });
+      }
+    }
+    if (a.type === 'playYearOfPlenty') for (const r of a.resources) moves.push({ from: bank, to: card(a.player), icon: t.icons[r] });
+    window.requestAnimationFrame(() => moves.slice(0, 12).forEach((m, i) => this.fx.flyBetween(m.from(), m.to, m.icon, i * 110)));
   }
 
   private celebrate(events: GameEvent[], afterMs: number) {
@@ -369,6 +406,7 @@ export class GameScreen {
       h('span', { 'data-tip': `+2 VP for the longest unbroken ${t.names.road.toLowerCase()}, at least ${s.config.longestRoadMin} long. A tie keeps it with the current holder.` }, `🛤 ${road ? `${road} (${roadLen})` : `nobody yet (needs ${s.config.longestRoadMin})`}`),
       h('span', { 'data-tip': `+2 VP for the most ${t.names.dev.knight}s played, at least ${s.config.largestArmyMin}.` }, `⚔ ${army ? `${army} (${armySize})` : `nobody yet (needs ${s.config.largestArmyMin})`}`),
       h('span', { 'data-tip': 'Development cards left in the deck.' }, `🃏 ${s.devDeck.length} left`),
+      h('span', { class: 'bank-chip', 'data-tip': `Bank: ${RESOURCES.map((r) => `${t.icons[r]}${s.bank[r]}`).join(' ')}` }, '🏦 Bank'),
     );
   }
 
