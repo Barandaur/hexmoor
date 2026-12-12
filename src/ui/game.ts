@@ -267,6 +267,7 @@ export class GameScreen {
           h('div', { class: 'status' }, this.statusText()),
           h('button', { class: 'btn sm', 'data-tip': this.spectating ? 'Back to the menu' : 'Your game is saved after every move. This returns to the menu; use Resume game there to continue.', onclick: () => (this.state.phase === 'gameOver' ? this.o.onFinish(this.o.record) : this.o.onQuit()) }, this.state.phase === 'gameOver' ? '📊 Report' : this.spectating ? '⏏ Menu' : '💾 Save & menu'),
         ),
+        this.racesView(),
         this.toast ? h('div', { class: 'toast' }, this.toast) : null,
         this.spectating ? this.spectatorControls() : null,
         this.showInfo ? insightPanel(s, t, this.rolls) : null,
@@ -348,9 +349,26 @@ export class GameScreen {
       h(
         'div',
         { class: 'pbadges' },
-        s.longestRoadOwner === id ? h('span', { title: t.names.longestRoad }, '🏅') : null,
-        s.largestArmyOwner === id ? h('span', { title: t.names.largestArmy }, '🛡️') : null,
+        s.longestRoadOwner === id ? h('span', { class: 'badge', 'data-tip': `${t.names.longestRoad}: +2 VP` }, `🛤 ${t.names.longestRoad}`) : null,
+        s.largestArmyOwner === id ? h('span', { class: 'badge', 'data-tip': `${t.names.largestArmy}: +2 VP` }, `⚔ ${t.names.largestArmy}`) : null,
       ),
+    );
+  }
+
+  private racesView() {
+    const s = this.state;
+    const t = this.o.theme;
+    const name = (id: number | null) => (id === null ? null : s.players[id].name);
+    const road = name(s.longestRoadOwner);
+    const army = name(s.largestArmyOwner);
+    const roadLen = s.longestRoadOwner === null ? 0 : longestRoadLength(s, s.longestRoadOwner);
+    const armySize = s.largestArmyOwner === null ? 0 : s.players[s.largestArmyOwner].playedKnights;
+    return h(
+      'div',
+      { class: 'races' },
+      h('span', { 'data-tip': `+2 VP for the longest unbroken ${t.names.road.toLowerCase()}, at least ${s.config.longestRoadMin} long. A tie keeps it with the current holder.` }, `🛤 ${road ? `${road} (${roadLen})` : `nobody yet (needs ${s.config.longestRoadMin})`}`),
+      h('span', { 'data-tip': `+2 VP for the most ${t.names.dev.knight}s played, at least ${s.config.largestArmyMin}.` }, `⚔ ${army ? `${army} (${armySize})` : `nobody yet (needs ${s.config.largestArmyMin})`}`),
+      h('span', { 'data-tip': 'Development cards left in the deck.' }, `🃏 ${s.devDeck.length} left`),
     );
   }
 

@@ -30,6 +30,21 @@ export function scoreActions(
         value = Math.max(value, evaluateAction(after, b, p, ev) - 1);
       }
     }
+    if (a.type === 'playRoadBuilding') {
+      let after = applyAction(s, a).state;
+      while (after.phase === 'roadBuilding') {
+        const roads = legalActions(after).filter((b) => b.type === 'buildRoad');
+        if (!roads.length) break;
+        let best = roads[0];
+        let bestV = -Infinity;
+        for (const b of roads) {
+          const v = evaluateAction(after, b, p, ev);
+          if (v > bestV) [best, bestV] = [b, v];
+        }
+        value = bestV;
+        after = applyAction(after, best).state;
+      }
+    }
     if (opts.roadChains && a.type === 'buildRoad') {
       const after = applyAction(s, a).state;
       if (after.phase === 'main')
