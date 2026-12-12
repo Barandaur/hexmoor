@@ -19,14 +19,14 @@ export const BOT_KINDS: [string, string][] = [
   ['hard', 'Hard (hand-tuned)'],
   ['learned', 'Learned (trained by self-play)'],
   ['evolved', 'Evolved (from scratch, no hand-tuning)'],
-  ['raw', 'Self-taught (sees only the raw board)'],
+  ['raw', 'Self-taught (raw board plus measured facts, no hand-tuning)'],
 ];
 
 export class RawBot extends HardBot {
   override id = 'raw';
   override label = 'Self-taught';
   constructor(net: RawNet = rawNet as RawNet) {
-    super(rawEvaluator(net));
+    super(rawEvaluator(net), undefined, !!net.nf);
   }
 }
 
