@@ -230,7 +230,7 @@ async function main() {
   const NBR = createGame(1, [0, 1, 2, 3].map((i) => ({ name: `P${i}`, isBot: true }))).board.vertices.map((x) => x.neighbors);
   const adam = { m: zeros(net), v: zeros(net), t: 0 };
   let replay: Sample[] = [];
-  const snaps: RawNet[] = args.league === '1' ? [structuredClone(net)] : [];
+  const snaps: RawNet[] = args.league === '1' ? [...(args.pool ? args.pool.split(',').map((f: string) => JSON.parse(readFileSync(f, 'utf8'))) : []), structuredClone(net)] : [];
 
   if (args.validate) {
     const w = JSON.parse(readFileSync(args.validate, 'utf8'));
