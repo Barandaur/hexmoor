@@ -3,6 +3,7 @@ import { type Action, type GameState, type PlayerId, type Resource, type Resourc
 import { evaluate, withEvalParams, type EvalParams, type Evaluator } from './eval';
 import { pruneActions } from './prune';
 import { scoreActions } from './search';
+import { observe } from './view';
 import type { Bot } from './types';
 
 /**
@@ -21,7 +22,8 @@ export class HardBot implements Bot {
   ) {}
 
   chooseAction(s: GameState, p: PlayerId): Action {
-    return withEvalParams(this.params, () => this.decide(s, p));
+    const view = observe(s, p);
+    return withEvalParams(this.params, () => this.decide(view, p));
   }
 
   private decide(s: GameState, p: PlayerId): Action {

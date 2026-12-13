@@ -2,6 +2,7 @@ import type { RulesConfig } from './config';
 import { STANDARD_RULES, validateRules } from './config';
 import { generateBoard } from './board';
 import { Rng } from './rng';
+import { initBeliefs, updateBeliefs } from './belief';
 import {
   type Action,
   type DevCard,
@@ -77,6 +78,7 @@ export function createGame(seed: number, players: PlayerSpec[], config: RulesCon
     winner: null,
     lastRoll: null,
     stealCandidates: [],
+    beliefs: initBeliefs(n),
   };
 }
 
@@ -284,7 +286,7 @@ export function legalActions(s: GameState): Action[] {
       for (const o of t.order) {
         const r = t.responses[o];
         if (r.kind === 'accept') out.push({ type: 'confirmTrade', player: p, with: o });
-        if (r.kind === 'counter') out.push({ type: 'acceptCounter', player: p, from: o });
+        if (r.kind === 'counter' && hasBag(me.hand, r.give)) out.push({ type: 'acceptCounter', player: p, from: o });
       }
       return out;
     }
@@ -606,7 +608,7 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
       } else {
         if (!validTradeShape(a.give, a.get)) fail('a counter must exchange different resources on both sides');
         if (!hasBag(me.hand, a.get)) fail('you do not hold the cards your counter gives');
-        if (!hasBag(s.players[t.from].hand, a.give)) fail('the proposer does not hold those cards');
+        // A responder cannot see the proposer's hand, so a counter may ask for cards the proposer lacks; it just can't be accepted.
         response = { kind: 'counter', give: { ...a.give }, get: { ...a.get } };
       }
       t.responses[a.player] = response;
@@ -662,6 +664,7 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
     updateLongestRoad(s, ev);
 
   s.rng = rng.state;
+  updateBeliefs(prev, s, ev);
   // Victory is only claimed on your own turn.
   if (s.phase !== 'gameOver' && s.turn > 0) {
     const vp = totalVP(s, s.current);

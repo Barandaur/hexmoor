@@ -129,6 +129,8 @@ export interface GameState {
   lastRoll: [number, number] | null;
   /** Players the robber's current placement can steal from. */
   stealCandidates: PlayerId[];
+  /** Public card counting: what each player can know about every hand (see engine/belief.ts). */
+  beliefs: number[][];
 }
 
 export type Action =

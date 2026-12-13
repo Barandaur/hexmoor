@@ -30,6 +30,13 @@ export interface RulesConfig {
   genericPortRate: number;
   specificPortRate: number;
   playerCount: number;
+  /**
+   * Changes that apply only at a given table size, merged over the rest by rulesForPlayers().
+   * This is where special two-player rules go: plain numbers (VP target, discard limit, deck)
+   * work as soon as they are listed here; rules that change play need a flag here and a branch
+   * in engine/game.ts that reads it.
+   */
+  byPlayerCount?: Partial<Record<number, Partial<Omit<RulesConfig, 'byPlayerCount' | 'playerCount'>>>>;
 }
 
 const bag = (p: Partial<ResourceBag>): ResourceBag => ({ wood: 0, brick: 0, wool: 0, grain: 0, ore: 0, ...p });
@@ -37,7 +44,7 @@ const bag = (p: Partial<ResourceBag>): ResourceBag => ({ wood: 0, brick: 0, wool
 /** The classic base-game rule set, 4 players. */
 export const STANDARD_RULES: RulesConfig = {
   id: 'standard-4p',
-  label: 'Standard (4 players)',
+  label: 'Standard',
   boardRadius: 2,
   terrainCounts: { wood: 4, brick: 3, wool: 4, grain: 4, ore: 3, desert: 1 },
   numberTokens: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12],
@@ -76,6 +83,13 @@ export const BIG_ISLAND_RULES: RulesConfig = {
   ports: ['generic', 'generic', 'generic', 'generic', 'generic', 'wood', 'brick', 'wool', 'grain', 'ore', 'ore'],
   vpToWin: 12,
 };
+
+/** A preset set up for `n` players, with any table-size changes it defines applied. */
+export function rulesForPlayers(base: RulesConfig, n: number): RulesConfig {
+  return { ...base, ...(base.byPlayerCount?.[n] ?? {}), playerCount: n };
+}
+
+export const PLAYER_COUNTS = [2, 3, 4] as const;
 
 export const RULE_PRESETS: RulesConfig[] = [STANDARD_RULES, BIG_ISLAND_RULES];
 

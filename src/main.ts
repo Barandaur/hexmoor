@@ -5,7 +5,7 @@ import { DICE_SOUNDS, MUSIC_STYLES, MusicEngine } from './audio/music';
 import { PlaylistPlayer } from './audio/player';
 import { RECORDED_TRACKS } from './audio/tracks';
 import { addOwnTrack, listOwnTracks, removeOwnTrack, type OwnTrack } from './store/ownMusic';
-import { RULE_PRESETS } from './engine/config';
+import { PLAYER_COUNTS, RULE_PRESETS, rulesForPlayers } from './engine/config';
 import { finalState, newRecord, type GameRecord } from './engine/record';
 import { clearHistory, loadHistory, loadInProgress, loadRecord, saveInProgress } from './store/history';
 import { THEMES, type Theme } from './themes/theme';
@@ -37,6 +37,7 @@ interface Settings {
   opponents: string;
   watchMix: string;
   color: string;
+  players: number;
 }
 const settings: Settings = {
   name: 'You',
@@ -51,6 +52,7 @@ const settings: Settings = {
   opponents: 'hard',
   watchMix: 'mixed',
   color: '',
+  players: 4,
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 if (settings.musicStyle && !settings.musicStyle.includes(':')) settings.musicStyle = '';
@@ -253,7 +255,7 @@ function showReport(rec: GameRecord, save: boolean, human = HUMAN, spectator = f
 }
 
 function watchBots() {
-  const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
+  const rules = rulesForPlayers(RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0], settings.players);
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli', 'Fenn'];
   const kinds = Array.from({ length: rules.playerCount }, (_, i) =>
     settings.watchMix === 'mixed'
@@ -267,7 +269,7 @@ function watchBots() {
 }
 
 function newGame(seedInput: string) {
-  const rules = RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0];
+  const rules = rulesForPlayers(RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0], settings.players);
   const seed = seedInput.trim() ? hashSeed(seedInput.trim()) : (Math.random() * 2 ** 32) >>> 0;
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli'];
   const players: { name: string; isBot: boolean; bot?: string; color?: string }[] = [{ name: settings.name || 'You', isBot: false }];
@@ -342,7 +344,7 @@ function home() {
         'div',
         { class: 'home' },
         h('h1', {}, t.title),
-        h('p', { class: 'muted' }, 'Settle a hex island against three bots. Every game is recorded so you can replay it and review each decision.'),
+        h('p', { class: 'muted' }, 'Settle a hex island against one to three bots. Every game is recorded so you can replay it and review each decision.'),
         resume ? h('button', { class: 'btn primary big', onclick: () => startGame(resume) }, `Resume game (${resume.actions.length} moves in)`) : null,
         h('button', { class: 'btn primary big', onclick: () => newGame(seed.value) }, 'New game'),
         h('button', { class: 'btn big', onclick: watchBots }, '👀 Watch bots play'),
@@ -378,6 +380,7 @@ function home() {
             'Watch bots: who plays',
             select(settings.watchMix, [['mixed', 'Learned vs Hard'], ['all', 'Learned vs Evolved vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
           ),
+          h('label', {}, 'Players', select(String(settings.players), PLAYER_COUNTS.map((n) => [String(n), `${n} players`]), (v) => ((settings.players = +v), saveSettings()))),
           h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
           h('label', {}, 'Theme', select(settings.themeId, THEMES.map((x) => [x.id, x.title]), (v) => ((settings.themeId = v), saveSettings(), home()))),
           h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),

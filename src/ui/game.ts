@@ -288,7 +288,7 @@ export class GameScreen {
     const legal = !this.spectating && actor(s) === this.o.human ? legalActions(s) : [];
     const targets = this.targets(legal);
     if (this.showInfo && !targets.vertices) targets.heat = cornerHeat(s, t);
-    else if (targets.vertices && (s.phase === 'setupSettlement' || this.mode === 'settlement')) {
+    else if (this.showInfo && targets.vertices && (s.phase === 'setupSettlement' || this.mode === 'settlement')) {
       const heat = cornerHeat(s, t);
       targets.heat = new Map([...heat].filter(([v]) => targets.vertices!.has(v)));
     }
@@ -682,7 +682,7 @@ export class GameScreen {
             if (r.kind === 'accept')
               return h('div', { class: 'answer ok' }, h('span', {}, `✅ ${name} accepts`), h('button', { class: 'btn primary sm', onclick: () => this.dispatch({ type: 'confirmTrade', player: p, with: o }) }, 'Trade'));
             if (r.kind === 'counter')
-              return h('div', { class: 'answer counter' }, h('span', {}, `🔄 ${name}: you give ${bagStr(r.give)}, get ${bagStr(r.get)}`), h('button', { class: 'btn sm', onclick: () => this.dispatch({ type: 'acceptCounter', player: p, from: o }) }, 'Accept counter'));
+              return h('div', { class: 'answer counter' }, h('span', {}, `🔄 ${name}: you give ${bagStr(r.give)}, get ${bagStr(r.get)}`), h('button', { class: 'btn sm', disabled: !RESOURCES.every((x) => s.players[p].hand[x] >= r.give[x]), title: 'You need the cards this counter asks for', onclick: () => this.dispatch({ type: 'acceptCounter', player: p, from: o }) }, 'Accept counter'));
             return h('div', { class: 'answer no' }, r.kind === 'reject' && r.auto ? `✋ ${name} doesn't have the cards` : `✋ ${name} declines`);
           }),
           h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'cancelTrade', player: p }) }, 'Withdraw offer'),

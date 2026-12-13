@@ -41,6 +41,14 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 - `node scripts/e2e-watch.mjs <dir>` with a server on 127.0.0.1:5174: watches a bots-only game (dice, sea ripple, pause/step/to-the-end, report perspective).
 - `node scripts/e2e-full.mjs <dir>` with `npx vite preview --port 5174` running: plays a whole game as the human through the UI and checks the report and history.
 
+## What bots can see
+
+Every bot decides on `observe(state, me)` (`src/bots/view.ts`), never on the real state, in the game and in training. Opponents' hands come from public card counting (`state.beliefs`, `src/engine/belief.ts`): everything is public except a steal you were not part of, which shows only that a card moved. Opponents' development cards and the deck order are redealt at random from the cards you have not seen. `tests/hidden.test.ts` checks that swapping hidden cards or the stolen resource does not change any bot's move.
+
+## Player count
+
+2, 3 or 4 players, picked on the home screen. `rulesForPlayers()` in `src/engine/config.ts` applies a preset's `byPlayerCount` overrides; that is where special two-player rules go.
+
 ## Training bots
 
 The scripts are bundled with rolldown and run in Node worker threads (one per core):
