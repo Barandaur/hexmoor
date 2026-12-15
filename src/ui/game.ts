@@ -27,6 +27,8 @@ export interface GameScreenOptions {
   spectator?: boolean;
   onFinish: (rec: GameRecord) => void;
   onQuit: () => void;
+  /** Online: the seats played here (people and bots) send their moves; every other seat's moves arrive through receive(). */
+  online?: { send: (index: number, a: Action, check: string) => void; close: () => void };
   audio: {
     sfx: (k: 'roll' | 'build' | 'steal' | 'win') => void;
     setIntensity: (n: number) => void;
@@ -57,6 +59,7 @@ export class GameScreen {
   private paused = false;
   private viewer: number;
   private coverUntil = 0;
+  private broken = '';
   private delay: number;
   private lastWasRoll = false;
   private sea: Sea;
@@ -109,6 +112,32 @@ export class GameScreen {
     this.dice.rest(this.state.lastRoll);
     this.render();
     this.schedule();
+  }
+
+  receive(index: number, a: Action, check: string) {
+    if (this.destroyed || this.broken) return;
+    const expected = this.o.record.actions.length;
+    if (index !== expected || this.o.humans.includes(a?.player) || this.o.bots[a?.player] || !wellFormed(a))
+      return this.fail(`Out of sync at move ${expected + 1}. Go to the menu and resume the online game on both devices.`);
+    this.dispatch(a, true);
+    if (!this.broken && this.fingerprint() !== check)
+      this.fail(`The two devices disagree after move ${index + 1}: both need the same version of Hexmoor. Reload both, then resume the online game.`);
+  }
+
+  private fingerprint() {
+    const s = this.state;
+    return [s.rng, s.turn, s.phase, ...RESOURCES.map((r) => s.bank[r])].join('.');
+  }
+
+  disconnected() {
+    if (!this.broken) this.fail('Disconnected. The game is saved on this device: reconnect from the menu (Resume online game) with new codes.');
+  }
+
+  private fail(message: string) {
+    this.broken = message;
+    this.o.online?.close();
+    if (this.timer) clearTimeout(this.timer);
+    this.render();
   }
 
   destroy() {
@@ -172,13 +201,15 @@ export class GameScreen {
     return this.delay < 120 ? 0 : Math.min(900, 350 + this.delay);
   }
 
-  private dispatch(a: Action) {
+  private dispatch(a: Action, remote = false) {
+    if (this.broken) return;
     try {
       const prev = this.state;
       const shown = !this.hidden;
       const r = applyAction(this.state, a);
       this.state = r.state;
       this.o.record.actions.push(a);
+      if (!remote) this.o.online?.send(this.o.record.actions.length - 1, a, this.fingerprint());
       this.syncViewer();
       if (shown && this.hidden) hideTooltip();
       this.log.push(...formatEvents(r.state, r.events, this.o.theme));
@@ -201,6 +232,7 @@ export class GameScreen {
       this.toast = '';
       if (!this.spectating) saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record, this.state);
     } catch (e) {
+      if (remote) return this.fail(`Out of sync at move ${this.o.record.actions.length + 1} (${(e as Error).message}). Go to the menu and resume the online game on both devices.`);
       if (e instanceof IllegalAction) this.toast = e.message;
       else throw e;
     }
@@ -210,7 +242,7 @@ export class GameScreen {
   }
 
   private schedule() {
-    if (this.destroyed) return;
+    if (this.destroyed || this.broken) return;
     if (this.state.phase === 'gameOver') {
       return;
     }
@@ -339,7 +371,7 @@ export class GameScreen {
     const s = this.state;
     this.o.audio.setIntensity(this.intensity());
     const t = this.o.theme;
-    const legal = !this.covered && actor(s) === this.viewer ? legalActions(s) : [];
+    const legal = !this.covered && !this.broken && actor(s) === this.viewer ? legalActions(s) : [];
     const targets = this.targets(legal);
     if (this.showInfo && !targets.vertices) targets.heat = cornerHeat(s, t);
     else if (this.showInfo && targets.vertices && (s.phase === 'setupSettlement' || this.mode === 'settlement')) {
@@ -483,6 +515,7 @@ export class GameScreen {
     const who = s.players[a].name;
     if (s.phase === 'gameOver') return `🏆 ${s.players[s.winner!].name} wins!`;
     if (this.spectating) return this.paused ? `Paused · ${who} to act (${s.phase})` : `Watching · ${who} to act`;
+    if (this.broken) return this.broken;
     if (this.covered) return `Passing to ${who}…`;
     if (a !== this.viewer) return `${who} is thinking…`;
     switch (s.phase) {
@@ -567,7 +600,7 @@ export class GameScreen {
     const s = this.state;
     const t = this.o.theme;
     const p = this.viewer;
-    if (this.covered || actor(s) !== p) return h('div', { class: 'controls' });
+    if (this.covered || this.broken || actor(s) !== p) return h('div', { class: 'controls' });
     const has = (type: Action['type']) => legal.some((a) => a.type === type);
     const btn = (label: string, enabled: boolean, onclick: () => void, cls = '', tip?: string) => h('button', { class: `btn ${cls}`, disabled: !enabled, onclick, 'data-tip': tip }, label);
     const c = s.config.costs;
@@ -660,7 +693,7 @@ export class GameScreen {
     const s = this.state;
     const t = this.o.theme;
     const p = this.viewer;
-    if (actor(s) !== p) return null;
+    if (this.broken || actor(s) !== p) return null;
 
     if (s.phase === 'discard') {
       const need = s.pendingDiscards[p];
@@ -804,6 +837,16 @@ export class GameScreen {
     }
     return null;
   }
+}
+
+const isResource = (r: unknown) => (RESOURCES as readonly unknown[]).includes(r);
+
+/** The engine does not check these resource fields; that only matters for moves from another device. */
+function wellFormed(a: Action): boolean {
+  if (a.type === 'bankTrade') return isResource(a.give) && isResource(a.get);
+  if (a.type === 'playMonopoly') return isResource(a.resource);
+  if (a.type === 'playYearOfPlenty') return Array.isArray(a.resources) && a.resources.length === 2 && a.resources.every(isResource);
+  return true;
 }
 
 function replayInitial(rec: GameRecord): GameState {

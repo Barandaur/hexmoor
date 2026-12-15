@@ -40,6 +40,7 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 - `node scripts/e2e-{trade,resume,tips,music,info,auto}.mjs`: focused UI checks (same server).
 - `node scripts/e2e-watch.mjs <dir>` with a server on 127.0.0.1:5174: watches a bots-only game (dice, sea ripple, pause/step/to-the-end, report perspective).
 - `node scripts/e2e-hotseat.mjs <dir>` with the dev server on 127.0.0.1:5173: two people and a bot pass the device (hand-over cover hides every hand, trade between the two people), then a one-person game shows no cover.
+- `node scripts/e2e-online.mjs <dir>` with the dev server on 127.0.0.1:5173: two browser contexts connect with the codes, play a two-person game with a bot and a trade between the two people, compare both engine states after every move, check each side shows only its own hand, then disconnect and resume.
 - `node scripts/e2e-full.mjs <dir>` with `npx vite preview --port 5174` running: plays a whole game as the human through the UI and checks the report and history.
 
 ## What bots can see
@@ -57,6 +58,26 @@ remaining seats. Whenever the move passes from one person to another (their turn
 coming back, discarding on a 7), the screen is covered with "Pass to <name>" for the **Hand-over pause** (default 3 seconds,
 0 switches straight away) and then shows only that person's cards. While a bot plays, nobody's cards are shown. A person
 left as "You" or with no name plays as "Player N". The game report lets you pick whose moves to review.
+
+## Playing online
+
+Two browsers connect directly to each other (WebRTC data channel); there is no game server, so it works from a static
+host. On the menu, the host picks **Host online game**, chooses who plays each seat (Host, Guest or a bot; the player
+count and rules come from the menu) and presses **Create invite code**. They send that code to the other person by any
+chat. The guest picks **Join online game**, pastes it, presses **Create answer code** and sends the answer back; the
+host pastes it and presses **Connect**. The game starts on both sides with the guest's name from their own menu.
+
+The host creates the game and runs the bots. Both browsers run the same rules engine on the same move list: each side
+sends only its own moves, numbered, and stops with "Out of sync" if a move does not fit. Each browser shows only its
+own seats' cards. If the connection drops, both show "Disconnected" and keep the game saved; **Resume online game**
+on both menus reconnects with fresh codes, and the host sends the whole move list again. A dropped connection can
+take about 15 seconds to show.
+
+Limits: each browser holds the full game state, so anyone opening the browser's developer tools can see every hand
+and the deck. The codes contain your network addresses, and the browser asks a public STUN server
+(`stun.l.google.com`, set in `ICE_SERVERS` in `src/ui/online.ts`) for your public address; share codes only with the
+person you are playing. Some strict networks (carrier-grade NAT on both ends, corporate firewalls) cannot connect
+without a TURN relay, which this does not include.
 
 ## Training bots
 

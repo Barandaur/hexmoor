@@ -16,6 +16,7 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 .form { display:grid; gap:10px; margin:16px 0; }
 .form label { display:grid; gap:4px; font-size:.9em; color:var(--muted); }
 .form label.row { display:flex; gap:8px; align-items:center; }
+.code { width:100%; box-sizing:border-box; font-family:monospace; font-size:.75em; word-break:break-all; resize:vertical; }
 .inp { background:#0b1a24; color:var(--text); border:1px solid #35627a; border-radius:8px; padding:.5em; font-size:1em; }
 .file { margin-top:12px; color:var(--muted); font-size:.8em; }
 

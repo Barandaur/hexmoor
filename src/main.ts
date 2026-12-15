@@ -13,6 +13,7 @@ import { barChart } from './ui/charts';
 import { clear, h } from './ui/dom';
 import { GameScreen } from './ui/game';
 import { installTooltips } from './ui/help';
+import { Link, type Message } from './ui/online';
 import { download, PostGameScreen } from './ui/postgame';
 import './ui/styles.css';
 
@@ -228,6 +229,24 @@ function bots(rec: GameRecord): Record<number, Bot> {
 
 const botLabel = (kind: string) => ({ learned: 'Learned', evolved: 'Evolved', raw: 'Self-taught' })[kind] ?? 'Hard';
 
+interface Online {
+  role: 'host' | 'guest';
+  guests: number[];
+}
+type SavedRecord = GameRecord & { online?: Online };
+type OnlineRecord = GameRecord & { online: Online };
+
+function localSeats(rec: SavedRecord): number[] {
+  const o = rec.online;
+  return rec.players.flatMap((p, i) => (p.isBot || (o && o.guests.includes(i) !== (o.role === 'guest')) ? [] : [i]));
+}
+
+function select(val: string, opts: [string, string][], on: (v: string) => void) {
+  const el = h('select', { class: 'inp' }, ...opts.map(([v, l]) => h('option', { value: v, selected: v === val }, l))) as HTMLSelectElement;
+  el.addEventListener('change', () => on(el.value));
+  return el;
+}
+
 function startGame(rec: GameRecord, spectator = rec.players.every((p) => p.isBot)) {
   applyTheme(theme());
   audio.syncMusic();
@@ -239,7 +258,7 @@ function startGame(rec: GameRecord, spectator = rec.players.every((p) => p.isBot
         record: rec,
         theme: gameTheme(rec),
         bots: b,
-        humans: spectator ? [] : rec.players.flatMap((p, i) => (p.isBot ? [] : [i])),
+        humans: spectator ? [] : localSeats(rec),
         handover: settings.handover,
         spectator,
         botDelay: settings.botDelay,
@@ -250,7 +269,7 @@ function startGame(rec: GameRecord, spectator = rec.players.every((p) => p.isBot
   );
 }
 
-function showReport(rec: GameRecord, save: boolean, human = HUMAN, pick = rec.players.filter((p) => !p.isBot).length !== 1) {
+function showReport(rec: GameRecord, save: boolean, human = localSeats(rec)[0] ?? HUMAN, pick = rec.players.filter((p) => !p.isBot).length !== 1) {
   show(
     () =>
       new PostGameScreen(root, {
@@ -262,6 +281,191 @@ function showReport(rec: GameRecord, save: boolean, human = HUMAN, pick = rec.pl
         onPerspective: pick ? (p) => showReport(rec, save && !loadHistory().some((g) => g.id === rec.id), p, true) : undefined,
       }),
   );
+}
+
+function startOnline(rec: OnlineRecord, link: Link) {
+  applyTheme(theme());
+  audio.syncMusic();
+  show(() => {
+    let game: GameScreen;
+    try {
+      game = new GameScreen(root, {
+        record: rec,
+        theme: gameTheme(rec),
+        bots: rec.online.role === 'host' ? bots(rec) : {},
+        humans: localSeats(rec),
+        handover: settings.handover,
+        botDelay: settings.botDelay,
+        audio,
+        online: { send: (i, a, c) => link.send({ t: 'act', i, a, c }), close: () => link.close() },
+        onFinish: (r) => showReport(r, true),
+        onQuit: home,
+      });
+    } catch (e) {
+      link.close();
+      throw e;
+    }
+    link.onMessage = (m) => m.t === 'act' && game.receive(m.i, m.a, m.c);
+    link.onClose = () => game.disconnected();
+    return { destroy: () => (link.close(), game.destroy()) };
+  });
+}
+
+function onlineRecord(seats: string[], guests: number[], guestName: string): OnlineRecord {
+  const rules = rulesForPlayers(RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0], seats.length);
+  const people = seats.filter((k) => k === 'host' || k === 'guest').length;
+  const base = guestName.trim() && guestName.trim() !== 'You' ? guestName.trim().slice(0, 24) : 'Guest';
+  const botNames = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli'];
+  const colors = seatColors(seats.length);
+  const count = { host: 0, guest: 0, bot: 0 };
+  const players = seats.map((k, i) => {
+    if (k === 'host') return { name: humanName(count.host++, people), isBot: false, color: colors[i] };
+    if (k === 'guest') {
+      const g = count.guest++;
+      return { name: g ? `${base} ${g + 1}` : base, isBot: false, color: colors[i] };
+    }
+    return { name: `${botNames[count.bot++]} (${botLabel(k)})`, isBot: true, bot: k, color: colors[i] };
+  });
+  const rec = newRecord((Math.random() * 2 ** 32) >>> 0, players, rules, Math.floor(Math.random() * players.length));
+  return { ...rec, online: { role: 'host', guests } };
+}
+
+function guestRecord(m: Extract<Message, { t: 'start' }>): OnlineRecord {
+  const players = m.record.players.map((p) => ({ ...p, name: String(p.name).slice(0, 40), color: /^#[0-9a-f]{3,8}$/i.test(String(p.color)) ? p.color : undefined }));
+  const guests = m.guests.filter((i) => Number.isInteger(i) && players[i] && !players[i].isBot);
+  return { ...m.record, players, online: { role: 'guest', guests } };
+}
+
+function copyButton(el: HTMLTextAreaElement) {
+  const b = h('button', { class: 'btn sm', type: 'button' }, '📋 Copy');
+  b.addEventListener('click', () => {
+    el.select();
+    void navigator.clipboard?.writeText(el.value).then(() => (b.textContent = '✓ Copied'));
+  });
+  return b;
+}
+
+function hostScreen(resume?: OnlineRecord) {
+  show(() => {
+    let link: Link | null = null;
+    let handed = false;
+    let left = false;
+    const n = rulesForPlayers(RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0], settings.players).playerCount;
+    const bot = BOT_KINDS.some(([k]) => k === settings.opponents) ? settings.opponents : 'hard';
+    const seats = Array.from({ length: n }, (_, i) => (i === 0 ? 'host' : i === 1 ? 'guest' : bot));
+    const status = h('p', { class: 'muted' }, resume ? `Resuming your online game, ${resume.actions.length} moves in.` : `${n} players (change on the menu). Pick who plays each seat.`);
+    const offer = h('textarea', { class: 'inp code', readonly: true, rows: 4 }) as HTMLTextAreaElement;
+    const answer = h('textarea', { class: 'inp code', rows: 4, placeholder: 'Paste the answer code here' }) as HTMLTextAreaElement;
+    const connect = h('button', { class: 'btn primary' }, 'Connect') as HTMLButtonElement;
+    const step2 = h('div', { hidden: true }, h('div', { class: 'form' }, h('label', {}, '1. Send this invite code to your guest', offer, copyButton(offer)), h('label', {}, '2. Paste the answer code they send back', answer), connect));
+    const seatForm = h('div', { class: 'form' }, ...seats.map((k, i) => h('label', {}, `Seat ${i + 1}`, select(k, [['host', 'Host (this device)'], ['guest', 'Guest (the other device)'], ...BOT_KINDS], (v) => (seats[i] = v)))));
+    const create = h('button', { class: 'btn primary big' }, 'Create invite code') as HTMLButtonElement;
+    create.addEventListener('click', () => {
+      const guests = resume ? resume.online.guests : seats.flatMap((k, i) => (k === 'guest' ? [i] : []));
+      if (!resume && (!guests.length || !seats.includes('host'))) return void (status.textContent = 'Pick at least one Host seat and one Guest seat.');
+      create.disabled = true;
+      seatForm.querySelectorAll('select').forEach((el) => (el.disabled = true));
+      status.textContent = 'Preparing the invite code…';
+      void Link.host().then(({ link: l, code }) => {
+        if (left) return l.close();
+        link = l;
+        offer.value = code;
+        step2.hidden = false;
+        status.textContent = 'Send the invite code, then paste the answer code.';
+        l.onOpen = () => (status.textContent = 'Connected. Waiting for the guest…');
+        l.onClose = () => (status.textContent = 'The connection closed. Go back and create a new invite code.');
+        l.onMessage = (m) => {
+          if (m.t !== 'hello' || handed) return;
+          const rec = resume ?? onlineRecord(seats, guests, String(m.name));
+          handed = true;
+          saveInProgress(rec);
+          const sent: SavedRecord = { ...rec };
+          delete sent.online;
+          l.send({ t: 'start', record: sent, guests });
+          startOnline(rec, l);
+        };
+      }, (e: Error) => {
+        status.textContent = e.message;
+        create.disabled = false;
+        seatForm.querySelectorAll('select').forEach((el) => (el.disabled = false));
+      });
+    });
+    connect.addEventListener('click', () => {
+      if (!link) return;
+      status.textContent = 'Connecting…';
+      void link.accept(answer.value).catch((e: Error) => (status.textContent = e.message));
+    });
+    root.append(
+      h(
+        'div',
+        { class: 'home' },
+        h('div', { class: 'post-head' }, h('button', { class: 'link', onclick: home }, '← Menu'), h('h2', {}, resume ? 'Resume online game' : 'Host an online game')),
+        status,
+        resume ? null : seatForm,
+        create,
+        step2,
+      ),
+    );
+    return { destroy: () => ((left = true), void (handed || link?.close())) };
+  });
+}
+
+function joinScreen() {
+  show(() => {
+    let link: Link | null = null;
+    let handed = false;
+    let left = false;
+    const status = h('p', { class: 'muted' }, 'Paste the invite code from the host.');
+    const offer = h('textarea', { class: 'inp code', rows: 4, placeholder: 'Paste the invite code here' }) as HTMLTextAreaElement;
+    const answer = h('textarea', { class: 'inp code', readonly: true, rows: 4 }) as HTMLTextAreaElement;
+    const step2 = h('div', { hidden: true }, h('div', { class: 'form' }, h('label', {}, '2. Send this answer code back to the host', answer, copyButton(answer))));
+    const make = h('button', { class: 'btn primary' }, 'Create answer code') as HTMLButtonElement;
+    make.addEventListener('click', () => {
+      make.disabled = true;
+      void Link.join(offer.value).then(
+        ({ link: l, code }) => {
+          if (left) return l.close();
+          link = l;
+          answer.value = code;
+          step2.hidden = false;
+          status.textContent = 'Send the answer code to the host and wait for them to connect.';
+          l.onOpen = () => {
+            status.textContent = 'Connected. Waiting for the host to start…';
+            l.send({ t: 'hello', name: settings.name });
+          };
+          l.onClose = () => (status.textContent = 'The connection closed. Ask the host for a new invite code.');
+          l.onMessage = (m) => {
+            if (m.t !== 'start' || handed) return;
+            let rec: OnlineRecord;
+            try {
+              rec = guestRecord(m);
+            } catch {
+              status.textContent = "The host's game could not be read. Both devices need the same version of Hexmoor: reload and try again.";
+              return l.close();
+            }
+            handed = true;
+            saveInProgress(rec);
+            startOnline(rec, l);
+          };
+        },
+        (e: Error) => {
+          status.textContent = e.message;
+          make.disabled = false;
+        },
+      );
+    });
+    root.append(
+      h(
+        'div',
+        { class: 'home' },
+        h('div', { class: 'post-head' }, h('button', { class: 'link', onclick: home }, '← Menu'), h('h2', {}, 'Join an online game')),
+        status,
+        h('div', { class: 'form' }, h('label', {}, '1. Invite code from the host', offer), make),
+        step2,
+      ),
+    );
+    return { destroy: () => ((left = true), void (handed || link?.close())) };
+  });
 }
 
 function watchBots() {
@@ -341,7 +545,8 @@ function home() {
       });
     });
     const t = theme();
-    const resume = loadInProgress();
+    const resume = loadInProgress() as SavedRecord | null;
+    const resumeOnline = () => (resume?.online?.role === 'host' ? hostScreen(resume as OnlineRecord) : joinScreen());
     const seed = h('input', { placeholder: 'random', class: 'inp' }) as HTMLInputElement;
     const name = h('input', { value: settings.name, class: 'inp' }) as HTMLInputElement;
     name.addEventListener('change', () => ((settings.name = name.value), saveSettings()));
@@ -353,11 +558,6 @@ function home() {
     });
     const handover = h('input', { type: 'number', min: 0, max: 30, step: 1, value: settings.handover, class: 'inp' }) as HTMLInputElement;
     handover.addEventListener('change', () => ((settings.handover = Math.min(30, Math.max(0, Math.round(+handover.value) || 0))), saveSettings()));
-    const select = (val: string, opts: [string, string][], on: (v: string) => void) => {
-      const el = h('select', { class: 'inp' }, ...opts.map(([v, l]) => h('option', { value: v, selected: v === val }, l))) as HTMLSelectElement;
-      el.addEventListener('change', () => on(el.value));
-      return el;
-    };
     const speed = h('input', { type: 'range', min: 0, max: 1500, step: 50, value: settings.botDelay }) as HTMLInputElement;
     speed.addEventListener('change', () => ((settings.botDelay = +speed.value), saveSettings()));
     const musicBox = h('input', { type: 'checkbox', checked: settings.music }) as HTMLInputElement;
@@ -370,9 +570,11 @@ function home() {
         { class: 'home' },
         h('h1', {}, t.title),
         h('p', { class: 'muted' }, 'Settle a hex island against one to three bots, or with friends passing one device around. Every game is recorded so you can replay it and review each decision.'),
-        resume ? h('button', { class: 'btn primary big', onclick: () => startGame(resume) }, `Resume game (${resume.actions.length} moves in)`) : null,
+        resume ? h('button', { class: 'btn primary big', onclick: () => (resume.online ? resumeOnline() : startGame(resume)) }, `${resume.online ? 'Resume online game' : 'Resume game'} (${resume.actions.length} moves in)`) : null,
         h('button', { class: 'btn primary big', onclick: () => newGame(seed.value) }, 'New game'),
         h('button', { class: 'btn big', onclick: watchBots }, '👀 Watch bots play'),
+        h('button', { class: 'btn big', 'data-tip': 'Play someone on another device: you swap two codes by chat, no server needed.', onclick: () => hostScreen() }, '🌐 Host online game'),
+        h('button', { class: 'btn big', onclick: joinScreen }, '🔗 Join online game'),
         h(
           'label',
           { class: 'btn big file-btn', 'data-tip': 'Unfinished games resume; finished ones open their report.' },
@@ -495,6 +697,7 @@ function importFile(e: Event) {
       alert(`That file holds ${parsed.games.length} games. Opening the first one; open a single game file to pick another.`);
       rec = parsed.games[0];
     } else rec = parsed;
+    delete (rec as SavedRecord).online;
     if (finalState(rec).phase === 'gameOver') return showReport(rec, false);
     saveInProgress(rec);
     startGame(rec);
