@@ -691,6 +691,13 @@ function settleIfAllAnswered(s: GameState, ev: GameEvent[]) {
   s.phase = 'main';
 }
 
+/** Copy of `s` after the dice show `total` (not 7), producing exactly as a roll would. */
+export function previewRoll(s: GameState, total: number): GameState {
+  const n = cloneState(s);
+  produce(n, total, []);
+  return n;
+}
+
 /** Every count is a whole number of cards, zero or more. */
 function wholeBag(b: ResourceBag): boolean {
   return RESOURCES.every((r) => Number.isInteger(b[r]) && b[r] >= 0);

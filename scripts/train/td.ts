@@ -6,6 +6,7 @@ import { DEFAULT_EVAL_PARAMS, evaluate } from '../../src/bots/eval';
 import { HardBot } from '../../src/bots/hard';
 import tuned from '../../src/bots/weights/tuned-params.json';
 import { DE, DV, EE, EV, backward, encodeRaw, forward, globalDim, initRawNet, rawEvaluator, type RawInput, type RawNet } from '../../src/bots/raw';
+import type { PlanOptions } from '../../src/bots/plan';
 import { pruneActions } from '../../src/bots/prune';
 import type { Bot } from '../../src/bots/types';
 import { actor, applyAction, createGame, legalActions, totalVP } from '../../src/engine/game';
@@ -26,6 +27,8 @@ interface Job {
   mix?: number;
   pool?: RawNet[];
   prune?: boolean;
+  endSample?: number;
+  plan?: PlanOptions;
 }
 
 interface GameOut {
@@ -44,7 +47,7 @@ interface GameOut {
 
 function play(job: Job, seed: number): GameOut {
   const rand = new Rng(seed ^ 0x5bd1e995);
-  const me = new HardBot(rawEvaluator(job.net), undefined, job.prune);
+  const me = new HardBot(rawEvaluator(job.net), undefined, job.prune, job.plan);
   const G_LEN = gLen(job.net);
   const netSeat = seed % NP;
   const other: Bot = job.opp ? new HardBot(rawEvaluator(job.opp)) : new HardBot();
@@ -75,6 +78,13 @@ function play(job: Job, seed: number): GameOut {
       a = legal[Math.floor(rand.next() * legal.length)];
     } else a = bots[p].chooseAction(s, p);
     s = applyAction(s, a).state;
+    if (job.endSample && job.kind === 'selfplay' && a.type === 'endTurn' && bots[p] === me && s.phase !== 'gameOver' && rand.next() < job.endSample) {
+      const inp = encodeRaw(s, p, job.net.nf ?? 0);
+      const pr = forward(job.net, inp).probs;
+      inputs.push(inp);
+      viewers.push(p);
+      for (let q = 0; q < NP; q++) probs.push(pr[(q - p + NP) % NP]);
+    }
   }
   const nv = inputs[0]?.nv ?? 0;
   const ne = inputs[0]?.ne ?? 0;
@@ -245,7 +255,7 @@ async function main() {
     const t0 = Date.now();
     const epsilon = Math.max(+(args.minEps ?? 0.03), +(args.eps0 ?? 0.15) * 0.97 ** r);
     const seeds = Array.from({ length: games }, (_, i) => 50_000_000 + r * 10_000 + i);
-    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), pool: args.league === '1' ? snaps.slice(-6) : undefined, prune }, seeds, threads);
+    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), endSample: +(args.endSample ?? 0), plan: args.plan ? (JSON.parse(args.plan) as PlanOptions) : undefined, pool: args.league === '1' ? snaps.slice(-6) : undefined, prune }, seeds, threads);
     const fresh = res.flatMap((g) => tdSamples(g, lambda, NBR, G_LEN));
     replay = [...replay.slice(-fresh.length), ...fresh];
     const t1 = Date.now();
