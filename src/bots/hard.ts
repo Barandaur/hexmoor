@@ -4,6 +4,7 @@ import { evaluate, withEvalParams, type EvalParams, type Evaluator } from './eva
 import { pruneActions } from './prune';
 import { scoreActions } from './search';
 import { observe } from './view';
+import { planMain, type PlanOptions } from './plan';
 import type { Bot } from './types';
 
 /**
@@ -19,6 +20,7 @@ export class HardBot implements Bot {
     protected ev: Evaluator = evaluate,
     protected params?: EvalParams,
     protected prune = false,
+    protected plan?: PlanOptions,
   ) {}
 
   chooseAction(s: GameState, p: PlayerId): Action {
@@ -37,6 +39,10 @@ export class HardBot implements Bot {
       const offer = this.maybeOffer(s, p);
       const scored = scoreActions(s, p, actions, this.ev);
       const best = scored[0];
+      if (this.plan && best.action.type !== 'playKnight' && best.action.type !== 'playRoadBuilding') {
+        const planned = planMain(s, p, actions, this.ev, this.plan).action;
+        return offer && planned.type === 'endTurn' ? offer : planned;
+      }
       const pass = scored.find((x) => x.action.type === 'endTurn')!;
       if (offer && best.action.type === 'endTurn') return offer;
       if (best.value <= pass.value + 0.5) return pass.action;
