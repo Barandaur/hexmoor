@@ -7,7 +7,7 @@ export interface PlanOptions {
   beam: number;
   dice: boolean;
   // The value network is trained only on positions where the viewer is the player to act, so 'mid' scores a finished turn just before endTurn.
-  leaf: 'mid' | 'end' | 'mixed';
+  leaf: 'mid' | 'end' | 'mixed' | 'any';
 }
 
 export const DEFAULT_PLAN: PlanOptions = { depth: 3, beam: 3, dice: true, leaf: 'mid' };
@@ -28,10 +28,15 @@ function plannedMoves(s: GameState, actions: Action[]): Action[] {
   return actions.filter((a) => PLANNED.has(a.type));
 }
 
+function stopValue(s: GameState, p: PlayerId, ev: Evaluator, o: PlanOptions): number {
+  if (o.leaf === 'any') return ev(s, p);
+  return endOfTurnValue(s, p, ev, o.dice, o.leaf === 'mixed' ? 'end' : o.leaf);
+}
+
 function search(s: GameState, p: PlayerId, ev: Evaluator, o: PlanOptions, depth: number): number {
   if (s.winner !== null) return s.winner === p ? 1e6 : -1e6;
   if (o.leaf === 'mixed' && depth === 0) return ev(s, p);
-  let best = endOfTurnValue(s, p, ev, o.dice, o.leaf === 'mixed' ? 'end' : o.leaf);
+  let best = stopValue(s, p, ev, o);
   if (depth === 0 || s.phase !== 'main') return best;
   for (const a of top(s, p, plannedMoves(s, legalActions(s)), ev, o.beam)) {
     const after = applyAction(s, a).state;
@@ -51,7 +56,7 @@ function top(s: GameState, p: PlayerId, moves: Action[], ev: Evaluator, k: numbe
 
 export function planMain(s: GameState, p: PlayerId, actions: Action[], ev: Evaluator, o: PlanOptions = DEFAULT_PLAN): { action: Action; value: number } {
   const end = actions.find((a) => a.type === 'endTurn')!;
-  let best: { action: Action; value: number } = { action: end, value: endOfTurnValue(cloneState(s), p, ev, o.dice, o.leaf === 'mixed' ? 'end' : o.leaf) };
+  let best: { action: Action; value: number } = { action: end, value: endOfTurnValue(cloneState(s), p, ev, o.dice, o.leaf === 'mixed' || o.leaf === 'any' ? 'end' : o.leaf) };
   for (const a of top(s, p, plannedMoves(s, actions), ev, o.beam)) {
     const after = applyAction(s, a).state;
     const v = after.phase === 'main' || after.winner !== null ? search(after, p, ev, o, o.depth - 1) : -Infinity;

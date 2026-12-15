@@ -1,29 +1,28 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { RawBot, makeBot } from '../../src/bots/learned';
 import type { PlanOptions } from '../../src/bots/plan';
+import type { RawNet } from '../../src/bots/raw';
 import { actor, applyAction, createGame } from '../../src/engine/game';
 import { STANDARD_RULES } from '../../src/engine/config';
-const VARIANTS: Record<string, PlanOptions | undefined> = {
-  base: undefined,
-  plan: { depth: 3, beam: 3, dice: true, leaf: 'end' },
-  nodice: { depth: 3, beam: 3, dice: false, leaf: 'end' },
-  d1dice: { depth: 1, beam: 3, dice: true, leaf: 'end' },
-  mid: { depth: 3, beam: 3, dice: false, leaf: 'mid' },
-  middice: { depth: 3, beam: 3, dice: true, leaf: 'mid' },
-  mid1dice: { depth: 1, beam: 3, dice: true, leaf: 'mid' },
+const PLANS: Record<string, PlanOptions> = {
+  end2: { depth: 2, beam: 3, dice: false, leaf: 'end' },
+  end3: { depth: 3, beam: 3, dice: false, leaf: 'end' },
+  any3: { depth: 3, beam: 3, dice: false, leaf: 'any' },
   mixed1: { depth: 1, beam: 3, dice: false, leaf: 'mixed' },
-  mixed2: { depth: 2, beam: 3, dice: false, leaf: 'mixed' },
-  mixed3: { depth: 3, beam: 3, dice: false, leaf: 'mixed' },
-  mixed3b5: { depth: 3, beam: 5, dice: false, leaf: 'mixed' },
 };
+// A variant is "<net>" or "<net>+<plan>"; <net> is "base" (the shipped weights) or a name given in --nets=name:file,...
+function makeCandidate(v: string, nets: Record<string, RawNet>) {
+  const [net, plan] = v.split('+');
+  return new RawBot(net === 'base' ? undefined : nets[net], plan ? PLANS[plan] : undefined);
+}
 if (!isMainThread) {
-  const { seeds, variants, opp, np } = workerData as { seeds: number[]; variants: string[]; opp: string; np: number };
+  const { seeds, variants, opp, np, nets } = workerData as { seeds: number[]; variants: string[]; opp: string; np: number; nets: Record<string, RawNet> };
   for (const seed of seeds) {
     const me = seed % np;
     for (const v of variants) {
-      const bots = Array.from({ length: np }, (_, i) => (i === me ? new RawBot(undefined, VARIANTS[v]) : makeBot(opp)));
+      const bots = Array.from({ length: np }, (_, i) => (i === me ? makeCandidate(v, nets) : makeBot(opp)));
       let s = createGame(seed, bots.map((_, i) => ({ name: `P${i}`, isBot: true })), { ...STANDARD_RULES, playerCount: np });
       let ms = 0, dec = 0, maxMs = 0;
       for (let i = 0; i < 4000 && s.phase !== 'gameOver'; i++) {
@@ -40,11 +39,12 @@ if (!isMainThread) {
 } else {
   const a = Object.fromEntries(process.argv.slice(2).map((x) => x.replace(/^--/, '').split('=')));
   const N = +(a.n ?? 100), T = +(a.threads ?? 14), base = +(a.seedBase ?? 360_000_000), np = +(a.np ?? 4);
-  const variants = (a.variants ?? 'base,plan').split(','), opp = a.opp ?? 'hard', out = a.out;
+  const variants = (a.variants ?? 'base').split(','), opp = a.opp ?? 'hard', out = a.out;
+  const nets = Object.fromEntries((a.nets ? a.nets.split(',') : []).map((x: string) => { const [k, f] = x.split(':'); return [k, JSON.parse(readFileSync(f, 'utf8'))]; }));
   const chunks = Array.from({ length: T }, (_, t) => Array.from({ length: N }, (_, i) => base + i).filter((_, i) => i % T === t));
   const rows: any[] = [];
   await Promise.all(chunks.map((seeds) => new Promise<void>((r, j) => {
-    const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { seeds, variants, opp, np } });
+    const wk = new Worker(fileURLToPath(import.meta.url), { workerData: { seeds, variants, opp, np, nets } });
     wk.on('message', (m) => { if (m === 'done') { wk.terminate(); r(); } else { rows.push(m); if (out) appendFileSync(out, JSON.stringify(m) + '\n'); } });
     wk.on('error', j);
   })));
