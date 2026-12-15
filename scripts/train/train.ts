@@ -4,6 +4,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { HardBot } from '../../src/bots/hard';
 import { N_FEATURES, stateFeatures } from '../../src/bots/features';
+import { observe } from '../../src/bots/view';
 import { H_FEATURE, H_SCALE, initWeights, learnedEvaluator, strength, type ValueModelWeights } from '../../src/bots/model';
 import type { Bot } from '../../src/bots/types';
 import { actor, applyAction, createGame, legalActions } from '../../src/engine/game';
@@ -59,7 +60,7 @@ function play(job: Job, seed: number): GameResult {
   const feats: Float32Array[] = [];
   for (let i = 0; i < 6000 && s.phase !== 'gameOver'; i++) {
     const p = actor(s);
-    if (job.kind === 'selfplay' && rand() < job.sampleProb) feats.push(Float32Array.from(stateFeatures(s, p)));
+    if (job.kind === 'selfplay' && rand() < job.sampleProb) feats.push(Float32Array.from(stateFeatures(observe(s, p), p)));
     let a;
     if (job.kind === 'selfplay' && s.phase === 'main' && rand() < job.epsilon) {
       const legal = legalActions(s);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HardBot } from '../src/bots/hard';
 import { BIG_ISLAND_RULES, STANDARD_RULES, validateRules } from '../src/engine/config';
 import {
+  actor,
   applyAction,
   createGame,
   IllegalAction,
@@ -76,6 +77,22 @@ describe('rules', () => {
   it('rejects moves out of turn', () => {
     const s = createGame(3, players);
     expect(() => applyAction(s, { type: 'placeSetupSettlement', player: 2, vertex: 0 })).toThrow(IllegalAction);
+  });
+
+  it('rejects trades with negative or fractional card counts', () => {
+    const bots = players.map(() => new HardBot());
+    let s = createGame(99, players);
+    while (!(s.phase === 'main' && s.tradeOffersThisTurn === 0 && RESOURCES.some((r) => s.players[s.current].hand[r] > 0)))
+      s = applyAction(s, bots[actor(s)].chooseAction(s, actor(s))).state;
+    const p = s.current;
+    const have = RESOURCES.find((r) => s.players[p].hand[r] > 0)!;
+    const want = RESOURCES.find((r) => r !== have)!;
+    const other = RESOURCES.find((r) => r !== have && r !== want)!;
+    const bag = (x: Partial<Record<(typeof RESOURCES)[number], number>>) => ({ wood: 0, brick: 0, wool: 0, grain: 0, ore: 0, ...x });
+    const offer = (give: ReturnType<typeof bag>, get: ReturnType<typeof bag>) => () => applyAction(s, { type: 'offerTrade', player: p, give, get });
+    expect(offer(bag({ [have]: 2, [other]: -1 }), bag({ [want]: 1 }))).toThrow(IllegalAction);
+    expect(offer(bag({ [have]: 0.5 }), bag({ [want]: 1 }))).toThrow(IllegalAction);
+    expect(offer(bag({ [have]: 1 }), bag({ [want]: 1 }))).not.toThrow();
   });
 
   it('computes longest road through own vertices and stops at opponent buildings', () => {

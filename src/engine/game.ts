@@ -419,7 +419,7 @@ export function applyAction(prev: GameState, a: Action): ApplyResult {
     case 'discard': {
       if (s.phase !== 'discard') fail('wrong phase');
       const need = s.pendingDiscards[a.player];
-      if (bagTotal(a.cards) !== need || !hasBag(me.hand, a.cards)) fail(`must discard exactly ${need} cards you hold`);
+      if (!wholeBag(a.cards) || bagTotal(a.cards) !== need || !hasBag(me.hand, a.cards)) fail(`must discard exactly ${need} cards you hold`);
       sub(me.hand, a.cards);
       add(s.bank, a.cards);
       delete s.pendingDiscards[a.player];
@@ -691,7 +691,13 @@ function settleIfAllAnswered(s: GameState, ev: GameEvent[]) {
   s.phase = 'main';
 }
 
+/** Every count is a whole number of cards, zero or more. */
+function wholeBag(b: ResourceBag): boolean {
+  return RESOURCES.every((r) => Number.isInteger(b[r]) && b[r] >= 0);
+}
+
 function validTradeShape(give: ResourceBag, get: ResourceBag): boolean {
+  if (!wholeBag(give) || !wholeBag(get)) return false;
   if (bagTotal(give) === 0 || bagTotal(get) === 0) return false;
   return !RESOURCES.some((r) => give[r] > 0 && get[r] > 0);
 }
