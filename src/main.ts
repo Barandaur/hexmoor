@@ -281,7 +281,7 @@ function newGame(seedInput: string) {
   const seed = seedInput.trim() ? hashSeed(seedInput.trim()) : (Math.random() * 2 ** 32) >>> 0;
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli'];
   const humans = Math.min(settings.humans, rules.playerCount);
-  const players: { name: string; isBot: boolean; bot?: string; color?: string }[] = Array.from({ length: humans }, (_, i) => ({ name: humanName(i), isBot: false }));
+  const players: { name: string; isBot: boolean; bot?: string; color?: string }[] = Array.from({ length: humans }, (_, i) => ({ name: humanName(i, humans), isBot: false }));
   const kind = settings.opponents;
   for (let i = 1; i <= rules.playerCount - humans; i++) {
     const k =
@@ -295,8 +295,10 @@ function newGame(seedInput: string) {
   startGame(rec);
 }
 
-function humanName(i: number): string {
-  return (i === 0 ? settings.name : settings.otherNames[i - 1]) || (i === 0 ? 'You' : `Player ${i + 1}`);
+function humanName(i: number, people: number): string {
+  const name = (i === 0 ? settings.name : settings.otherNames[i - 1]) ?? '';
+  if (people === 1) return name || 'You';
+  return name.trim() && name.trim() !== 'You' ? name : `Player ${i + 1}`;
 }
 
 function hashSeed(s: string): number {

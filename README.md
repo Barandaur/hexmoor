@@ -55,8 +55,8 @@ Every bot decides on `observe(state, me)` (`src/bots/view.ts`), never on the rea
 On the home screen, set **People playing on this device** (up to the player count) and type each person's name; bots take the
 remaining seats. Whenever the move passes from one person to another (their turn, answering a trade offer, a counter-offer
 coming back, discarding on a 7), the screen is covered with "Pass to <name>" for the **Hand-over pause** (default 3 seconds,
-0 switches straight away) and then shows only that person's cards. While a bot plays, the last person's cards stay up.
-The game report lets you pick whose moves to review.
+0 switches straight away) and then shows only that person's cards. While a bot plays, nobody's cards are shown. A person
+left as "You" or with no name plays as "Player N". The game report lets you pick whose moves to review.
 
 ## Training bots
 

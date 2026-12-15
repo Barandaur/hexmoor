@@ -51,7 +51,7 @@ async function genericMove(page) {
   return false;
 }
 
-const page = await freshPage({ botDelay: 0, players: 3 });
+const page = await freshPage({ botDelay: 250, players: 3 });
 check(!(await page.locator('label:has-text("Hand-over pause")').count()), 'hand-over pause shown with 1 person');
 await page.locator('label:has-text("People playing on this device") select').selectOption('2');
 await page.locator('label:has-text("Player 1 name") input').fill('Ann');
@@ -72,6 +72,7 @@ let offer = null;
 let pvp = { answered: false, settled: false };
 let endTurns = 0;
 let tipsSeen = 0;
+let botTurn = { checks: 0, leaks: 0 };
 for (let i = 0; i < 6000 && !(covers.length >= 8 && pvp.settled); i++) {
   await page.waitForTimeout(20);
   let s = await snapshot(page);
@@ -90,7 +91,12 @@ for (let i = 0; i < 6000 && !(covers.length >= 8 && pvp.settled); i++) {
     continue;
   }
   if (s.tip) tipsSeen++;
-  if (s.status.includes('thinking')) continue;
+  if (s.status.includes('thinking')) {
+    botTurn.checks++;
+    if (s.hands || s.modals) botTurn.leaks++;
+    if (out && botTurn.checks === 20) await page.screenshot({ path: `${out}/hotseat-bot-turn.png` });
+    continue;
+  }
   const me = s.owner?.replace("'s cards", '');
   if (me) lastHand[me] = s.counts;
   const incoming = page.locator('h3:has-text("offers everyone a trade")');
@@ -137,31 +143,50 @@ for (let i = 0; i < 6000 && !(covers.length >= 8 && pvp.settled); i++) {
   endTurns++;
 }
 check(covers.length >= 8, `only ${covers.length} hand-overs seen`);
+check(botTurn.checks > 0 && botTurn.leaks === 0, `bot turns with two people: ${JSON.stringify(botTurn)}`);
 check(pvp.answered && pvp.settled, `trade between the two people: ${JSON.stringify(pvp)}`);
-console.log('two people:', JSON.stringify({ handovers: covers.length, names: covers.map((c) => c.name).join(' '), pvp, endTurns, tipsSeen }));
+console.log('two people:', JSON.stringify({ handovers: covers.length, names: covers.map((c) => c.name).join(' '), pvp, endTurns, tipsSeen, botTurn }));
 await page.close();
 
-const solo = await freshPage({ botDelay: 0, players: 3 });
+const solo = await freshPage({ botDelay: 200, players: 3 });
 await solo.click('text=New game');
 let soloMoves = 0;
 let soloCover = 0;
 let soloOwner = 0;
 let soloHand = 0;
+let soloBot = { checks: 0, withHand: 0 };
+let soloNames = [];
 for (let i = 0; i < 1500 && soloMoves < 30; i++) {
   await solo.waitForTimeout(20);
   const s = await snapshot(solo);
   if (s.cover) soloCover++;
   if (s.owner) soloOwner++;
   if (s.counts.length === 5) soloHand++;
-  if (s.status.includes('thinking')) continue;
+  soloNames = Object.keys(s.cards);
+  if (s.status.includes('thinking')) {
+    soloBot.checks++;
+    if (s.counts.length === 5) soloBot.withHand++;
+    continue;
+  }
   if (await genericMove(solo)) { soloMoves++; continue; }
   if (await clickFirst(solo, '.controls button:has-text("End turn")')) soloMoves++;
 }
 check(soloCover === 0, `1-person game showed the cover ${soloCover} times`);
 check(soloOwner === 0, '1-person game labels the hand');
+check(soloBot.checks > 0 && soloBot.withHand === soloBot.checks, `1-person game, hand during bot turns: ${JSON.stringify(soloBot)}`);
+check(soloNames.includes('You'), `1-person game names: ${soloNames}`);
 check(soloHand > 0 && soloMoves >= 30, `1-person game: ${soloMoves} moves, hand seen ${soloHand} times`);
 if (out) await solo.screenshot({ path: `${out}/hotseat-solo.png` });
-console.log('one person:', JSON.stringify({ moves: soloMoves, covers: soloCover }));
+console.log('one person:', JSON.stringify({ moves: soloMoves, covers: soloCover, soloBot, names: soloNames }));
+await solo.close();
+
+const unnamed = await freshPage({ botDelay: 0, players: 3, humans: 2, name: 'You', otherNames: [' '] });
+await unnamed.click('text=New game');
+await unnamed.waitForSelector('.handover h2', { timeout: 15000 });
+const cover = await unnamed.locator('.handover h2').textContent();
+const seats = Object.keys((await snapshot(unnamed)).cards);
+check(/^Pass to Player [12]$/.test(cover) && seats.includes('Player 1') && seats.includes('Player 2') && !seats.includes('You'), `unnamed people: cover "${cover}", seats ${seats}`);
+console.log('unnamed people:', JSON.stringify({ cover, seats }));
 await browser.close();
 console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS');
 process.exit(failures.length ? 1 : 0);

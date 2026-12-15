@@ -129,7 +129,12 @@ export class GameScreen {
     return this.coverUntil > 0;
   }
 
-  /** The hand shown in the panel: the person to act (or who acted last while a bot plays), or the acting bot's when spectating. */
+  /** On a shared device nobody's private cards show while a bot plays. */
+  private get hidden() {
+    return this.covered || (this.shared && !this.o.humans.includes(actor(this.state)));
+  }
+
+  /** The hand shown in the panel: the person to act (or who acted last), or the acting bot's when spectating. */
   private get me() {
     return this.state.players[this.spectating ? actor(this.state) : this.viewer];
   }
@@ -144,7 +149,6 @@ export class GameScreen {
 
   private handOver() {
     if (this.o.handover <= 0) return;
-    hideTooltip();
     const running = this.covered;
     this.coverUntil = Date.now() + this.o.handover * 1000;
     if (running) return;
@@ -171,10 +175,12 @@ export class GameScreen {
   private dispatch(a: Action) {
     try {
       const prev = this.state;
+      const shown = !this.hidden;
       const r = applyAction(this.state, a);
       this.state = r.state;
       this.o.record.actions.push(a);
       this.syncViewer();
+      if (shown && this.hidden) hideTooltip();
       this.log.push(...formatEvents(r.state, r.events, this.o.theme));
       const rr = rollRecord(r.events);
       if (rr) this.rolls.push(rr);
@@ -246,7 +252,7 @@ export class GameScreen {
         bagMoves(ev.give, card(ev.from), other);
         bagMoves(ev.get, other, card(ev.from));
       } else if (ev.type === 'stole') {
-        const seen = this.spectating || ev.thief === this.viewer || ev.victim === this.viewer;
+        const seen = this.spectating || (!this.hidden && (ev.thief === this.viewer || ev.victim === this.viewer));
         moves.push({ from: card(ev.victim), to: card(ev.thief), icon: seen ? t.icons[ev.resource] : '🂠' });
       } else if (ev.type === 'monopolized') {
         for (const o of prev.players)
@@ -356,7 +362,7 @@ export class GameScreen {
         this.toast ? h('div', { class: 'toast' }, this.toast) : null,
         this.spectating ? this.spectatorControls() : null,
         this.showInfo ? insightPanel(s, t, this.rolls) : null,
-        this.covered || !this.me ? null : this.handView(),
+        this.hidden || !this.me ? null : this.handView(),
         this.spectating ? null : this.controls(legal),
         h(
           'div',
@@ -428,7 +434,7 @@ export class GameScreen {
     const s = this.state;
     const p = s.players[id];
     const t = this.o.theme;
-    const reveal = s.phase === 'gameOver' || (id === this.viewer && !this.covered);
+    const reveal = s.phase === 'gameOver' || (id === this.viewer && !this.hidden);
     const vp = reveal ? totalVP(s, id) : publicVP(s, id);
     const shown = publicVP(s, id);
     const hidden = id !== this.viewer && s.phase === 'gameOver' && vp !== shown;
