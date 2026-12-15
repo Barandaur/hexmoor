@@ -42,6 +42,7 @@ interface Settings {
   humans: number;
   otherNames: string[];
   handover: number;
+  advanced: boolean;
 }
 const settings: Settings = {
   name: 'You',
@@ -60,6 +61,7 @@ const settings: Settings = {
   humans: 1,
   otherNames: [],
   handover: 3,
+  advanced: false,
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 if (settings.musicStyle && !settings.musicStyle.includes(':')) settings.musicStyle = '';
@@ -398,12 +400,6 @@ function home() {
             'Opponents',
             select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)'], ['trio', 'One of each: Learned, Evolved, Self-taught']], (v) => ((settings.opponents = v), saveSettings())),
           ),
-          h(
-            'label',
-            {},
-            'Watch bots: who plays',
-            select(settings.watchMix, [['mixed', 'Learned vs Hard'], ['all', 'Learned vs Evolved vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
-          ),
           h('label', {}, 'Players', select(String(settings.players), PLAYER_COUNTS.map((n) => [String(n), `${n} players`]), (v) => ((settings.players = +v), saveSettings(), home()))),
           h(
             'label',
@@ -418,9 +414,7 @@ function home() {
           humans > 1
             ? h('label', { 'data-tip': 'When play passes to someone else, the screen is covered for this long so nobody sees the next hand. 0 switches straight away.' }, 'Hand-over pause (seconds)', handover)
             : null,
-          h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
           h('label', {}, 'Theme', select(settings.themeId, THEMES.map((x) => [x.id, x.title]), (v) => ((settings.themeId = v), saveSettings(), home()))),
-          h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),
           h('label', {}, 'Bot speed', speed),
           t.music ? h('label', { class: 'row' }, musicBox, 'Music') : null,
           h(
@@ -447,21 +441,38 @@ function home() {
             ...ownTracks.map((tr) => h('div', { class: 'row muted' }, `📁 ${tr.name}`, h('button', { class: 'link', type: 'button', onclick: () => void removeOwnTrack(tr.id).then(home) }, 'remove'))),
           ),
           h('label', {}, 'Music volume', volumeSlider()),
-          h('label', { class: 'row' }, sfxBox, 'Sound effects'),
           h(
-            'label',
-            {},
-            'Dice sound',
+            'details',
+            { class: 'advanced', open: settings.advanced, ontoggle: (e: Event) => ((settings.advanced = (e.currentTarget as HTMLDetailsElement).open), saveSettings()) },
+            h('summary', {}, 'Advanced options'),
             h(
               'div',
-              { class: 'row' },
-              select(settings.diceSound, Object.entries(DICE_SOUNDS).map(([id, d]): [string, string] => [id, d.label]), (v) => {
-                settings.diceSound = v;
-                localStorage.setItem('hexmoor.dicePicked', '1');
-                saveSettings();
-                ensureEngine()?.previewDice(v);
-              }),
-              h('button', { class: 'btn sm', type: 'button', onclick: (e: Event) => (e.preventDefault(), ensureEngine()?.previewDice(settings.diceSound)) }, '▶'),
+              { class: 'advanced-body' },
+              h(
+                'label',
+                {},
+                'Watch bots: who plays',
+                select(settings.watchMix, [['mixed', 'Learned vs Hard'], ['all', 'Learned vs Evolved vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
+              ),
+              h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
+              h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),
+              h('label', { class: 'row' }, sfxBox, 'Sound effects'),
+              h(
+                'label',
+                {},
+                'Dice sound',
+                h(
+                  'div',
+                  { class: 'row' },
+                  select(settings.diceSound, Object.entries(DICE_SOUNDS).map(([id, d]): [string, string] => [id, d.label]), (v) => {
+                    settings.diceSound = v;
+                    localStorage.setItem('hexmoor.dicePicked', '1');
+                    saveSettings();
+                    ensureEngine()?.previewDice(v);
+                  }),
+                  h('button', { class: 'btn sm', type: 'button', onclick: (e: Event) => (e.preventDefault(), ensureEngine()?.previewDice(settings.diceSound)) }, '▶'),
+                ),
+              ),
             ),
           ),
         ),

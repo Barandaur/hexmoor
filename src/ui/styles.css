@@ -140,6 +140,8 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 @media (prefers-reduced-motion: reduce) { .foam { animation:none; } }
 .form .row { display:flex; gap:6px; align-items:center; }
 .form .row select { flex:1; }
+.advanced summary { cursor:pointer; color:var(--muted); font-size:.9em; }
+.advanced-body { display:grid; gap:10px; margin-top:10px; }
 .fx { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; overflow:visible; }
 .fx * { transform-box:fill-box; }
 .vig { transform-origin:center; animation:vig-life 1.9s ease both; }
