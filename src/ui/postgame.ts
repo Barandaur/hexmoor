@@ -32,7 +32,7 @@ export interface PostGameOptions {
   /** Save a summary to history (true for a game just finished, false when re-opening an old one). */
   save: boolean;
   onHome: () => void;
-  /** Set for bots-only games: lets you pick whose decisions to review. */
+  /** Set when the game had no single human seat (bots only, or people sharing a device): lets you pick whose decisions to review. */
   onPerspective?: (player: number) => void;
 }
 

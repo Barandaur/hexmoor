@@ -8,7 +8,7 @@ import { renderBoard, type BoardTargets } from './board';
 import { clear, h } from './dom';
 import { DiceOverlay } from './dice';
 import { formatEvents } from './format';
-import { buildHelp, devCardHelp, resourceHelp } from './help';
+import { buildHelp, devCardHelp, hideTooltip, resourceHelp } from './help';
 import { Fx } from './fx';
 import { Sea } from './sea';
 import { cornerHeat, insightPanel, rollRecord, type RollRecord } from './insight';
@@ -19,8 +19,10 @@ export interface GameScreenOptions {
   record: GameRecord;
   theme: Theme;
   bots: Record<number, Bot>;
-  /** -1 when spectating a bots-only game. */
-  human: number;
+  /** Seats played by people on this device; empty when spectating a bots-only game. */
+  humans: number[];
+  /** Seconds the screen stays covered when play passes from one person to another; 0 switches straight away. */
+  handover: number;
   botDelay: number;
   spectator?: boolean;
   onFinish: (rec: GameRecord) => void;
@@ -53,6 +55,8 @@ export class GameScreen {
   private auto: { roll: boolean; end: boolean } = { roll: false, end: false, ...(JSON.parse(localStorage.getItem('hexmoor.auto.v1') ?? '{}') as object) };
   private rolls: RollRecord[] = [];
   private paused = false;
+  private viewer: number;
+  private coverUntil = 0;
   private delay: number;
   private lastWasRoll = false;
   private sea: Sea;
@@ -90,6 +94,8 @@ export class GameScreen {
       if (rr) this.rolls.push(rr);
     }
     this.delay = o.botDelay;
+    this.viewer = o.humans.length === 1 ? o.humans[0] : -1;
+    this.syncViewer();
     this.sea = new Sea(o.theme);
     const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.fx.svg, this.dice.el);
     boardWrap.addEventListener('pointerdown', (e) => {
@@ -115,9 +121,47 @@ export class GameScreen {
     return !!this.o.spectator;
   }
 
-  /** The hand shown in the panel: yours, or the acting bot's when spectating. */
+  private get shared() {
+    return this.o.humans.length > 1;
+  }
+
+  private get covered() {
+    return this.coverUntil > 0;
+  }
+
+  /** The hand shown in the panel: the person to act (or who acted last while a bot plays), or the acting bot's when spectating. */
   private get me() {
-    return this.state.players[this.spectating ? actor(this.state) : this.o.human];
+    return this.state.players[this.spectating ? actor(this.state) : this.viewer];
+  }
+
+  private syncViewer() {
+    const a = actor(this.state);
+    if (this.state.phase === 'gameOver' || a === this.viewer || !this.o.humans.includes(a)) return;
+    this.viewer = a;
+    this.countering = false;
+    this.handOver();
+  }
+
+  private handOver() {
+    if (this.o.handover <= 0) return;
+    hideTooltip();
+    const running = this.covered;
+    this.coverUntil = Date.now() + this.o.handover * 1000;
+    if (running) return;
+    const tick = () => {
+      if (this.destroyed) return;
+      const left = Math.ceil((this.coverUntil - Date.now()) / 1000);
+      if (left > 0) {
+        const n = this.modalHost.querySelector('.handover b');
+        if (n) n.textContent = String(left);
+        window.setTimeout(tick, 200);
+        return;
+      }
+      this.coverUntil = 0;
+      this.render();
+      this.schedule();
+    };
+    window.setTimeout(tick, 200);
   }
 
   private rollAnimMs() {
@@ -130,6 +174,7 @@ export class GameScreen {
       const r = applyAction(this.state, a);
       this.state = r.state;
       this.o.record.actions.push(a);
+      this.syncViewer();
       this.log.push(...formatEvents(r.state, r.events, this.o.theme));
       const rr = rollRecord(r.events);
       if (rr) this.rolls.push(rr);
@@ -146,7 +191,7 @@ export class GameScreen {
         if (ev.type === 'stole') this.o.audio.sfx('steal');
         if (ev.type === 'won') this.o.audio.sfx('win');
       }
-      if (!this.lastWasRoll && (this.rollAnimMs() > 0 || !this.spectating)) this.cardFlows(prev, a, r.events);
+      if (!this.lastWasRoll && !this.covered && (this.rollAnimMs() > 0 || !this.spectating)) this.cardFlows(prev, a, r.events);
       this.toast = '';
       if (!this.spectating) saveInProgress(this.state.phase === 'gameOver' ? null : this.o.record, this.state);
     } catch (e) {
@@ -165,7 +210,10 @@ export class GameScreen {
     }
     const p = actor(this.state);
     const bot = this.o.bots[p];
-    if (!bot && p === this.o.human && !this.spectating) return this.scheduleAuto();
+    if (!bot && this.o.humans.includes(p)) {
+      if (!this.covered) this.scheduleAuto();
+      return;
+    }
     if (!bot || this.paused) return;
     const wait = this.delay + (this.lastWasRoll ? this.rollAnimMs() : 0);
     this.timer = window.setTimeout(() => {
@@ -198,7 +246,7 @@ export class GameScreen {
         bagMoves(ev.give, card(ev.from), other);
         bagMoves(ev.get, other, card(ev.from));
       } else if (ev.type === 'stole') {
-        const seen = this.spectating || ev.thief === this.o.human || ev.victim === this.o.human;
+        const seen = this.spectating || ev.thief === this.viewer || ev.victim === this.viewer;
         moves.push({ from: card(ev.victim), to: card(ev.thief), icon: seen ? t.icons[ev.resource] : '🂠' });
       } else if (ev.type === 'monopolized') {
         for (const o of prev.players)
@@ -245,7 +293,7 @@ export class GameScreen {
   private scheduleAuto() {
     const s = this.state;
     const legal = legalActions(s);
-    const p = this.o.human;
+    const p = this.viewer;
     const playable = legal.some((a) => a.type.startsWith('play'));
     if (s.phase === 'roll' && this.auto.roll && !playable) {
       this.timer = window.setTimeout(() => !this.destroyed && this.state.phase === 'roll' && actor(this.state) === p && this.dispatch({ type: 'roll', player: p }), 500);
@@ -273,11 +321,11 @@ export class GameScreen {
 
   // ------------------------------------------------------------- rendering
 
-  /** 0 during setup, 1 in normal play, 2 once anyone is within 2 VP of winning. */
+  /** 0 during setup, 1 in normal play, 2 once anyone is within 2 VP of winning. On a shared device the music must not hint at anyone's hidden VP. */
   private intensity(): number {
     const s = this.state;
     if (s.phase === 'setupSettlement' || s.phase === 'setupRoad') return 0;
-    const top = Math.max(...s.players.map((p) => (p.id === this.o.human ? totalVP(s, p.id) : publicVP(s, p.id))));
+    const top = Math.max(...s.players.map((p) => (p.id === this.viewer && !this.shared ? totalVP(s, p.id) : publicVP(s, p.id))));
     return top >= s.config.vpToWin - 2 ? 2 : 1;
   }
 
@@ -285,7 +333,7 @@ export class GameScreen {
     const s = this.state;
     this.o.audio.setIntensity(this.intensity());
     const t = this.o.theme;
-    const legal = !this.spectating && actor(s) === this.o.human ? legalActions(s) : [];
+    const legal = !this.covered && actor(s) === this.viewer ? legalActions(s) : [];
     const targets = this.targets(legal);
     if (this.showInfo && !targets.vertices) targets.heat = cornerHeat(s, t);
     else if (this.showInfo && targets.vertices && (s.phase === 'setupSettlement' || this.mode === 'settlement')) {
@@ -308,7 +356,7 @@ export class GameScreen {
         this.toast ? h('div', { class: 'toast' }, this.toast) : null,
         this.spectating ? this.spectatorControls() : null,
         this.showInfo ? insightPanel(s, t, this.rolls) : null,
-        this.handView(),
+        this.covered || !this.me ? null : this.handView(),
         this.spectating ? null : this.controls(legal),
         h(
           'div',
@@ -333,8 +381,20 @@ export class GameScreen {
         ),
       ].filter((x): x is HTMLDivElement => !!x),
     );
-    const modal = this.spectating ? null : this.modal(legal);
+    const modal = this.covered ? this.coverView() : this.spectating ? null : this.modal(legal);
     this.modalHost.replaceChildren(...(modal ? [modal] : []));
+  }
+
+  private coverView() {
+    const p = this.state.players[this.viewer];
+    return h(
+      'div',
+      { class: 'handover' },
+      h('p', { class: 'muted' }, 'Hand-over'),
+      h('h2', { style: `color:${this.o.theme.colors.players[p.id]}` }, `Pass to ${p.name}`),
+      h('b', {}, String(Math.ceil((this.coverUntil - Date.now()) / 1000))),
+      h('p', { class: 'muted' }, 'Cards stay hidden until the countdown ends.'),
+    );
   }
 
   private volumeSlider() {
@@ -368,10 +428,10 @@ export class GameScreen {
     const s = this.state;
     const p = s.players[id];
     const t = this.o.theme;
-    const reveal = s.phase === 'gameOver' || id === this.o.human;
+    const reveal = s.phase === 'gameOver' || (id === this.viewer && !this.covered);
     const vp = reveal ? totalVP(s, id) : publicVP(s, id);
     const shown = publicVP(s, id);
-    const hidden = id !== this.o.human && s.phase === 'gameOver' && vp !== shown;
+    const hidden = id !== this.viewer && s.phase === 'gameOver' && vp !== shown;
     const active = actor(s) === id;
     return h(
       'div',
@@ -417,7 +477,8 @@ export class GameScreen {
     const who = s.players[a].name;
     if (s.phase === 'gameOver') return `🏆 ${s.players[s.winner!].name} wins!`;
     if (this.spectating) return this.paused ? `Paused · ${who} to act (${s.phase})` : `Watching · ${who} to act`;
-    if (a !== this.o.human) return `${who} is thinking…`;
+    if (this.covered) return `Passing to ${who}…`;
+    if (a !== this.viewer) return `${who} is thinking…`;
     switch (s.phase) {
       case 'setupSettlement':
         return `Place a starting ${t.names.settlement.toLowerCase()} (tap a glowing corner).`;
@@ -449,7 +510,7 @@ export class GameScreen {
     const t: BoardTargets = {};
     const vs = (type: Action['type']) => new Set(legal.filter((a) => a.type === type).map((a) => (a as { vertex: number }).vertex));
     const es = (type: Action['type']) => new Set(legal.filter((a) => a.type === type).map((a) => (a as { edge: number }).edge));
-    const p = this.o.human;
+    const p = this.viewer;
     const s = this.state;
     if (s.phase === 'setupSettlement') {
       t.vertices = vs('placeSetupSettlement');
@@ -480,6 +541,7 @@ export class GameScreen {
     return h(
       'div',
       { class: 'hand' },
+      this.shared ? h('div', { class: 'hand-owner' }, `${me.name}'s cards`) : null,
       ...RESOURCES.map((r) =>
         h('div', { class: 'card', style: `--rc:${t.colors.terrain[r]}`, 'data-tip': resourceHelp(t, r) }, h('span', { class: 'icon' }, t.icons[r]), h('span', { class: 'count' }, String(me.hand[r]))),
       ),
@@ -498,8 +560,8 @@ export class GameScreen {
   private controls(legal: Action[]) {
     const s = this.state;
     const t = this.o.theme;
-    const p = this.o.human;
-    if (actor(s) !== p) return h('div', { class: 'controls' });
+    const p = this.viewer;
+    if (this.covered || actor(s) !== p) return h('div', { class: 'controls' });
     const has = (type: Action['type']) => legal.some((a) => a.type === type);
     const btn = (label: string, enabled: boolean, onclick: () => void, cls = '', tip?: string) => h('button', { class: `btn ${cls}`, disabled: !enabled, onclick, 'data-tip': tip }, label);
     const c = s.config.costs;
@@ -591,7 +653,7 @@ export class GameScreen {
   private modal(legal: Action[]): HTMLElement | null {
     const s = this.state;
     const t = this.o.theme;
-    const p = this.o.human;
+    const p = this.viewer;
     if (actor(s) !== p) return null;
 
     if (s.phase === 'discard') {
@@ -658,7 +720,7 @@ export class GameScreen {
                 'div',
                 { class: 'counter' },
                 h('p', { class: 'muted' }, `Propose different terms. ${proposer.name} then accepts or declines.`),
-                ...stepRows(c, `${proposer.name} gives you`, 'You give', (r) => proposer.hand[r], (r) => this.me.hand[r]),
+                ...stepRows(c, `${proposer.name} gives you`, 'You give', () => bagTotal(proposer.hand), (r) => this.me.hand[r]),
                 h('button', { class: 'btn primary', disabled: !counterValid, onclick: () => { this.countering = false; this.dispatch({ type: 'counterTrade', player: p, give: { ...c.give }, get: { ...c.get } }); } }, 'Send counter'),
               )
             : null,

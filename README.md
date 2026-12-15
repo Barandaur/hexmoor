@@ -39,6 +39,7 @@ To play on a phone, serve `dist/` from somewhere the phone can reach. Nothing is
 - `node scripts/screens.mjs <dir>` with `npx vite preview --port 5174` running: Playwright screenshot smoke test (desktop + phone).
 - `node scripts/e2e-{trade,resume,tips,music,info,auto}.mjs`: focused UI checks (same server).
 - `node scripts/e2e-watch.mjs <dir>` with a server on 127.0.0.1:5174: watches a bots-only game (dice, sea ripple, pause/step/to-the-end, report perspective).
+- `node scripts/e2e-hotseat.mjs <dir>` with the dev server on 127.0.0.1:5173: two people and a bot pass the device (hand-over cover hides every hand, trade between the two people), then a one-person game shows no cover.
 - `node scripts/e2e-full.mjs <dir>` with `npx vite preview --port 5174` running: plays a whole game as the human through the UI and checks the report and history.
 
 ## What bots can see
@@ -48,6 +49,14 @@ Every bot decides on `observe(state, me)` (`src/bots/view.ts`), never on the rea
 ## Player count
 
 2, 3 or 4 players, picked on the home screen. `rulesForPlayers()` in `src/engine/config.ts` applies a preset's `byPlayerCount` overrides; that is where special two-player rules go.
+
+## Playing with friends on one device
+
+On the home screen, set **People playing on this device** (up to the player count) and type each person's name; bots take the
+remaining seats. Whenever the move passes from one person to another (their turn, answering a trade offer, a counter-offer
+coming back, discarding on a 7), the screen is covered with "Pass to <name>" for the **Hand-over pause** (default 3 seconds,
+0 switches straight away) and then shows only that person's cards. While a bot plays, the last person's cards stay up.
+The game report lets you pick whose moves to review.
 
 ## Training bots
 

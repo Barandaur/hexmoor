@@ -43,6 +43,13 @@ export function resourceHelp(t: Theme, r: Resource): string {
   return `${t.names.resources[r]}: produced by ${t.names.terrain[r]} tiles.`;
 }
 
+export function hideTooltip() {
+  const tip = document.querySelector<HTMLElement>('.tip');
+  if (!tip) return;
+  tip.style.display = 'none';
+  tip.textContent = '';
+}
+
 /** One floating tooltip for every element with a data-tip attribute (hover on desktop, tap on touch). */
 export function installTooltips() {
   const tip = document.createElement('div');
@@ -64,7 +71,7 @@ export function installTooltips() {
     tip.style.left = `${x}px`;
     tip.style.top = `${y}px`;
   };
-  const hide = () => (tip.style.display = 'none');
+  const hide = hideTooltip;
   document.addEventListener('click', hide, true);
   document.addEventListener('pointerover', (e) => {
     const el = (e.target as Element).closest?.('[data-tip]') as HTMLElement | null;

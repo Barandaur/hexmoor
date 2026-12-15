@@ -38,6 +38,10 @@ interface Settings {
   watchMix: string;
   color: string;
   players: number;
+  /** Seats played by people passing this device; bots fill the rest. */
+  humans: number;
+  otherNames: string[];
+  handover: number;
 }
 const settings: Settings = {
   name: 'You',
@@ -53,6 +57,9 @@ const settings: Settings = {
   watchMix: 'mixed',
   color: '',
   players: 4,
+  humans: 1,
+  otherNames: [],
+  handover: 3,
   ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>),
 };
 if (settings.musicStyle && !settings.musicStyle.includes(':')) settings.musicStyle = '';
@@ -219,7 +226,7 @@ function bots(rec: GameRecord): Record<number, Bot> {
 
 const botLabel = (kind: string) => ({ learned: 'Learned', evolved: 'Evolved', raw: 'Self-taught' })[kind] ?? 'Hard';
 
-function startGame(rec: GameRecord, spectator = false) {
+function startGame(rec: GameRecord, spectator = rec.players.every((p) => p.isBot)) {
   applyTheme(theme());
   audio.syncMusic();
   const b = bots(rec);
@@ -230,7 +237,8 @@ function startGame(rec: GameRecord, spectator = false) {
         record: rec,
         theme: gameTheme(rec),
         bots: b,
-        human: spectator ? -1 : HUMAN,
+        humans: spectator ? [] : rec.players.flatMap((p, i) => (p.isBot ? [] : [i])),
+        handover: settings.handover,
         spectator,
         botDelay: settings.botDelay,
         audio,
@@ -240,7 +248,7 @@ function startGame(rec: GameRecord, spectator = false) {
   );
 }
 
-function showReport(rec: GameRecord, save: boolean, human = HUMAN, spectator = false) {
+function showReport(rec: GameRecord, save: boolean, human = HUMAN, pick = rec.players.filter((p) => !p.isBot).length !== 1) {
   show(
     () =>
       new PostGameScreen(root, {
@@ -249,7 +257,7 @@ function showReport(rec: GameRecord, save: boolean, human = HUMAN, spectator = f
         human,
         save,
         onHome: home,
-        onPerspective: spectator ? (p) => showReport(rec, false, p, true) : undefined,
+        onPerspective: pick ? (p) => showReport(rec, save && !loadHistory().some((g) => g.id === rec.id), p, true) : undefined,
       }),
   );
 }
@@ -272,9 +280,10 @@ function newGame(seedInput: string) {
   const rules = rulesForPlayers(RULE_PRESETS.find((r) => r.id === settings.rulesId) ?? RULE_PRESETS[0], settings.players);
   const seed = seedInput.trim() ? hashSeed(seedInput.trim()) : (Math.random() * 2 ** 32) >>> 0;
   const names = ['Ada', 'Brann', 'Corin', 'Dessa', 'Eli'];
-  const players: { name: string; isBot: boolean; bot?: string; color?: string }[] = [{ name: settings.name || 'You', isBot: false }];
+  const humans = Math.min(settings.humans, rules.playerCount);
+  const players: { name: string; isBot: boolean; bot?: string; color?: string }[] = Array.from({ length: humans }, (_, i) => ({ name: humanName(i), isBot: false }));
   const kind = settings.opponents;
-  for (let i = 1; i < rules.playerCount; i++) {
+  for (let i = 1; i <= rules.playerCount - humans; i++) {
     const k =
       kind === 'mixed' ? (i % 2 === 1 ? 'learned' : 'hard') : kind === 'trio' ? (['learned', 'evolved', 'raw'] as const)[(i - 1) % 3] : kind;
     players.push({ name: `${names[i - 1]} (${botLabel(k)})`, isBot: true, bot: k });
@@ -284,6 +293,10 @@ function newGame(seedInput: string) {
   const rec = newRecord(seed, players, rules, Math.floor(Math.random() * players.length));
   saveInProgress(rec);
   startGame(rec);
+}
+
+function humanName(i: number): string {
+  return (i === 0 ? settings.name : settings.otherNames[i - 1]) || (i === 0 ? 'You' : `Player ${i + 1}`);
 }
 
 function hashSeed(s: string): number {
@@ -328,6 +341,14 @@ function home() {
     const seed = h('input', { placeholder: 'random', class: 'inp' }) as HTMLInputElement;
     const name = h('input', { value: settings.name, class: 'inp' }) as HTMLInputElement;
     name.addEventListener('change', () => ((settings.name = name.value), saveSettings()));
+    const humans = Math.min(settings.humans, settings.players);
+    const otherNames = Array.from({ length: humans - 1 }, (_, i) => {
+      const el = h('input', { value: settings.otherNames[i] ?? '', placeholder: `Player ${i + 2}`, class: 'inp' }) as HTMLInputElement;
+      el.addEventListener('change', () => ((settings.otherNames[i] = el.value), saveSettings()));
+      return h('label', {}, `Player ${i + 2} name`, el);
+    });
+    const handover = h('input', { type: 'number', min: 0, max: 30, step: 1, value: settings.handover, class: 'inp' }) as HTMLInputElement;
+    handover.addEventListener('change', () => ((settings.handover = Math.min(30, Math.max(0, Math.round(+handover.value) || 0))), saveSettings()));
     const select = (val: string, opts: [string, string][], on: (v: string) => void) => {
       const el = h('select', { class: 'inp' }, ...opts.map(([v, l]) => h('option', { value: v, selected: v === val }, l))) as HTMLSelectElement;
       el.addEventListener('change', () => on(el.value));
@@ -344,7 +365,7 @@ function home() {
         'div',
         { class: 'home' },
         h('h1', {}, t.title),
-        h('p', { class: 'muted' }, 'Settle a hex island against one to three bots. Every game is recorded so you can replay it and review each decision.'),
+        h('p', { class: 'muted' }, 'Settle a hex island against one to three bots, or with friends passing one device around. Every game is recorded so you can replay it and review each decision.'),
         resume ? h('button', { class: 'btn primary big', onclick: () => startGame(resume) }, `Resume game (${resume.actions.length} moves in)`) : null,
         h('button', { class: 'btn primary big', onclick: () => newGame(seed.value) }, 'New game'),
         h('button', { class: 'btn big', onclick: watchBots }, '👀 Watch bots play'),
@@ -357,7 +378,8 @@ function home() {
         h(
           'div',
           { class: 'form' },
-          h('label', {}, 'Your name', name),
+          h('label', {}, humans > 1 ? 'Player 1 name' : 'Your name', name),
+          ...otherNames,
           h(
             'label',
             {},
@@ -380,7 +402,20 @@ function home() {
             'Watch bots: who plays',
             select(settings.watchMix, [['mixed', 'Learned vs Hard'], ['all', 'Learned vs Evolved vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
           ),
-          h('label', {}, 'Players', select(String(settings.players), PLAYER_COUNTS.map((n) => [String(n), `${n} players`]), (v) => ((settings.players = +v), saveSettings()))),
+          h('label', {}, 'Players', select(String(settings.players), PLAYER_COUNTS.map((n) => [String(n), `${n} players`]), (v) => ((settings.players = +v), saveSettings(), home()))),
+          h(
+            'label',
+            { 'data-tip': 'Pass one device between people at the table. Bots take the other seats.' },
+            'People playing on this device',
+            select(
+              String(humans),
+              Array.from({ length: settings.players }, (_, i): [string, string] => [String(i + 1), i === 0 ? '1 (just you)' : `${i + 1} (pass the device)`]),
+              (v) => ((settings.humans = +v), saveSettings(), home()),
+            ),
+          ),
+          humans > 1
+            ? h('label', { 'data-tip': 'When play passes to someone else, the screen is covered for this long so nobody sees the next hand. 0 switches straight away.' }, 'Hand-over pause (seconds)', handover)
+            : null,
           h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
           h('label', {}, 'Theme', select(settings.themeId, THEMES.map((x) => [x.id, x.title]), (v) => ((settings.themeId = v), saveSettings(), home()))),
           h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),

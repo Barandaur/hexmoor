@@ -35,6 +35,7 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 .card { background:var(--rc); border-radius:8px; padding:6px 8px; min-width:52px; text-align:center; color:#111; font-weight:700; box-shadow:inset 0 -3px 0 #0003; }
 .card .icon { font-size:1.2em; margin-right:4px; }
 .devs { display:flex; flex-wrap:wrap; gap:4px; width:100%; }
+.hand-owner { width:100%; font-size:.8em; color:var(--muted); }
 .dev { background:#4a3a6b; padding:3px 8px; border-radius:6px; font-size:.8em; }
 .dev.new { opacity:.6; }
 .controls { display:flex; flex-wrap:wrap; gap:6px; }
@@ -49,6 +50,9 @@ html, body { margin:0; height:100%; background:var(--bg); color:var(--text); fon
 @keyframes pulse { 50% { opacity:.25; } }
 .modal { position:fixed; inset:0; background:#0009; display:flex; align-items:center; justify-content:center; z-index:10; padding:12px; }
 .modal-box { background:var(--panel); border-radius:14px; padding:16px; max-width:420px; width:100%; max-height:90vh; overflow-y:auto; }
+.handover { position:fixed; inset:0; z-index:60; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; padding:16px; }
+.handover h2 { font-size:2em; margin:0; }
+.handover b { font-size:3.5em; font-variant-numeric:tabular-nums; }
 .res-row { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
 .stepper { display:grid; grid-template-columns:1fr auto 2em auto; gap:6px; align-items:center; margin:4px 0; }
 .stepper b { text-align:center; }
