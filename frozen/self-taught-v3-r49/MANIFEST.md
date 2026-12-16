@@ -28,3 +28,5 @@ Harness `scripts/research/plan-h2h.ts`: the candidate sits in seat `seed % 4`, t
 
 The round was picked on the selection run, so only the two fresh rows are unbiased. Pooled over both fresh runs: 515 games won only by v3, 435 only by v2, z = +2.60.
 Logs: `end-eval2.log`, `confirm-hard.log`, `confirm-learned.log`.
+
+Superseded: round 109 of the same run did better on fresh games and is the shipped Self-taught bot; see `frozen/self-taught-v3-r109/MANIFEST.md`. On those later runs round 49 measured −0.16 (vs Hard) and −2.39 (vs Learned) against v2.
