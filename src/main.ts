@@ -598,7 +598,7 @@ function home() {
           ),
           h(
             'label',
-            { 'data-tip': 'Learned bots play with a value model trained on thousands of self-play games.' },
+            { 'data-tip': 'Bots are ranked strongest first (#1 to #4), measured over 400-game test matches.' },
             'Opponents',
             select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)'], ['trio', 'One of each: Learned, Evolved, Self-taught']], (v) => ((settings.opponents = v), saveSettings())),
           ),

@@ -17,10 +17,10 @@ export class LearnedBot extends HardBot {
 }
 
 export const BOT_KINDS: [string, string][] = [
-  ['hard', 'Hard (hand-tuned)'],
-  ['learned', 'Learned (trained by self-play)'],
-  ['evolved', 'Evolved (from scratch, no hand-tuning)'],
-  ['raw', 'Self-taught (raw board plus measured facts, no hand-tuning)'],
+  ['raw', '#1 Self-taught (strongest; raw board plus measured facts, no hand-tuning)'],
+  ['learned', '#2 Learned (trained by self-play)'],
+  ['evolved', '#3 Evolved (from scratch, no hand-tuning)'],
+  ['hard', '#4 Hard (hand-tuned)'],
 ];
 
 export class RawBot extends HardBot {
