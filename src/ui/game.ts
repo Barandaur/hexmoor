@@ -69,6 +69,9 @@ export class GameScreen {
   private boardHost = h('div', { class: 'board-host' });
   private panelEl = h('div', { class: 'panel' });
   private modalHost = h('div', {});
+  private harvestEl = h('div', { class: 'harvest hidden' });
+  private harvest: { total: number; at: number; gains: Map<number, ResourceBag> } | null = null;
+  private noDeal: { give: ResourceBag; get: ResourceBag; order: number[] } | null = null;
 
   constructor(private root: HTMLElement, private o: GameScreenOptions) {
     // Rebuild from the record so a resumed game is identical to the original.
@@ -95,12 +98,13 @@ export class GameScreen {
       this.log.push(...formatEvents(st.after, st.events, o.theme));
       const rr = rollRecord(st.events);
       if (rr) this.rolls.push(rr);
+      this.trackHarvest(st.events, 0);
     }
     this.delay = o.botDelay;
     this.viewer = o.humans.length === 1 ? o.humans[0] : -1;
     this.syncViewer();
     this.sea = new Sea(o.theme);
-    const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.fx.svg, this.dice.el);
+    const boardWrap = h('div', { class: 'board-wrap' }, this.sea.canvas, this.boardHost, this.fx.svg, this.dice.el, this.harvestEl);
     boardWrap.addEventListener('pointerdown', (e) => {
       const el = e.target as Element;
       if (!el.closest('.target')) this.sea.ripple(e);
@@ -208,6 +212,7 @@ export class GameScreen {
       const shown = !this.hidden;
       const r = applyAction(this.state, a);
       this.state = r.state;
+      this.noDeal = null;
       this.o.record.actions.push(a);
       if (!remote) this.o.online?.send(this.o.record.actions.length - 1, a, this.fingerprint());
       this.syncViewer();
@@ -216,6 +221,14 @@ export class GameScreen {
       const rr = rollRecord(r.events);
       if (rr) this.rolls.push(rr);
       this.lastWasRoll = false;
+      this.trackHarvest(r.events, Date.now() + this.rollAnimMs());
+      const rejected = r.events.find((e) => e.type === 'tradeRejected');
+      // An offer everyone turns down still gets the answers screen, so its absence never hints at who holds what.
+      if (rejected?.type === 'tradeRejected' && a.type !== 'cancelTrade' && rejected.from === this.viewer && this.o.humans.includes(rejected.from)) {
+        const n = prev.players.length;
+        const offer = prev.pendingTrade ?? (a.type === 'offerTrade' ? a : null);
+        if (offer) this.noDeal = { give: { ...offer.give }, get: { ...offer.get }, order: prev.players.map((_, i) => (rejected.from + 1 + i) % n).filter((x) => x !== rejected.from) };
+      }
       for (const ev of r.events) {
         if (ev.type === 'rolled') {
           this.lastWasRoll = true;
@@ -314,6 +327,7 @@ export class GameScreen {
         const pts = hx.vertices.map((v) => `${b.vertices[v].x * 52},${b.vertices[v].y * 52}`).join(' ');
         this.fx.highlight(pts, hx.id === this.state.robberHex);
       }
+      this.renderHarvest();
       for (const [hid, amount] of perHex) {
         const hx = this.state.board.hexes[hid];
         if (hx.terrain === 'desert') continue;
@@ -338,7 +352,7 @@ export class GameScreen {
       return;
     }
     const useful = new Set(['buildRoad', 'buildSettlement', 'buildCity', 'buyDev', 'bankTrade']);
-    if (s.phase === 'main' && this.auto.end && this.mode === null && !playable && !legal.some((a) => useful.has(a.type))) {
+    if (s.phase === 'main' && this.auto.end && this.mode === null && !this.noDeal && !playable && !legal.some((a) => useful.has(a.type))) {
       this.timer = window.setTimeout(() => !this.destroyed && this.state.phase === 'main' && this.mode === null && actor(this.state) === p && this.dispatch({ type: 'endTurn', player: p }), 1200);
     }
   }
@@ -379,6 +393,7 @@ export class GameScreen {
       targets.heat = new Map([...heat].filter(([v]) => targets.vertices!.has(v)));
     }
     this.playersEl.replaceChildren(...s.players.map((p) => this.playerCard(p.id)));
+    this.renderHarvest();
     const board = renderBoard(s, t, targets, { liveSea: true });
     this.boardHost.replaceChildren(board);
     this.fx.syncViewBox(board);
@@ -458,6 +473,41 @@ export class GameScreen {
       h('label', { class: 'row muted' }, 'Speed', speed),
       ...this.state.players.map((p) =>
         h('div', { class: 'mini-hand' }, h('b', { style: `color:${t.colors.players[p.id]}` }, p.name), ' ', RESOURCES.map((r) => `${t.icons[r]}${p.hand[r]}`).join(' '), p.devCards.length ? ` · ${p.devCards.map((d) => t.names.dev[d.card]).join(', ')}` : ''),
+      ),
+    );
+  }
+
+  private trackHarvest(events: GameEvent[], at: number) {
+    for (const ev of events) {
+      if (ev.type === 'turnStarted') this.harvest = null;
+      else if (ev.type === 'rolled') this.harvest = { total: ev.total, at, gains: new Map() };
+      else if (ev.type === 'produced' && this.harvest) {
+        const bag = this.harvest.gains.get(ev.player) ?? emptyBag();
+        bag[ev.resource] += ev.amount;
+        this.harvest.gains.set(ev.player, bag);
+      }
+    }
+  }
+
+  /** Who collected on this turn's roll, with each collector's hand size now. */
+  private renderHarvest() {
+    const hv = this.harvest;
+    const show = !!hv && Date.now() >= hv.at;
+    this.harvestEl.classList.toggle('hidden', !show);
+    if (!hv || !show) return this.harvestEl.replaceChildren();
+    const s = this.state;
+    const t = this.o.theme;
+    const rows = [...hv.gains].sort(([a], [b]) => a - b);
+    this.harvestEl.replaceChildren(
+      h('div', { class: 'hv-title' }, `🎲 ${hv.total}${rows.length ? '' : ': nobody collects'}`),
+      ...rows.map(([id, bag]) =>
+        h(
+          'div',
+          { class: 'hv-row' },
+          h('b', { style: `color:${t.colors.players[id]}` }, s.players[id].name),
+          h('span', { class: 'hv-gain' }, RESOURCES.filter((r) => bag[r]).map((r) => `+${bag[r]}${t.icons[r]}`).join(' ')),
+          h('span', { class: 'hv-hand' }, `🂠${bagTotal(s.players[id].hand)}`),
+        ),
       ),
     );
   }
@@ -650,7 +700,7 @@ export class GameScreen {
       { class: 'answers' },
       ...tr.order.map((o) => {
         const r = tr.responses[o];
-        const label = r.kind === 'pending' ? '…' : r.kind === 'accept' ? '✅ accepts' : r.kind === 'reject' ? (r.auto ? "✋ doesn't have the cards" : '✋ declines') : `🔄 counters ${RESOURCES.filter((x) => r.get[x]).map((x) => `${r.get[x]}${t.icons[x]}`).join('')} for ${RESOURCES.filter((x) => r.give[x]).map((x) => `${r.give[x]}${t.icons[x]}`).join('')}`;
+        const label = r.kind === 'pending' ? '…' : r.kind === 'accept' ? '✅ accepts' : r.kind === 'reject' ? '✋ declines' : `🔄 counters ${RESOURCES.filter((x) => r.get[x]).map((x) => `${r.get[x]}${t.icons[x]}`).join('')} for ${RESOURCES.filter((x) => r.give[x]).map((x) => `${r.give[x]}${t.icons[x]}`).join('')}`;
         return h('div', { class: 'muted' }, `${this.state.players[o].name}: ${label}`);
       }),
     );
@@ -695,6 +745,7 @@ export class GameScreen {
     const p = this.viewer;
     if (this.broken || actor(s) !== p) return null;
 
+
     if (s.phase === 'discard') {
       const need = s.pendingDiscards[p];
       const sel = this.discardSel;
@@ -733,6 +784,23 @@ export class GameScreen {
           )));
       return [row(giveLabel, o.give, o.get, giveMax), row(getLabel, o.get, o.give, getMax)];
     };
+
+    if (this.noDeal) {
+      const nd = this.noDeal;
+      const close = () => ((this.noDeal = null), this.render(), this.schedule());
+      return h(
+        'div',
+        { class: 'modal' },
+        h(
+          'div',
+          { class: 'modal-box' },
+          h('h3', {}, 'Answers to your offer'),
+          h('p', { class: 'muted' }, `You offered ${bagStr(nd.give)} for ${bagStr(nd.get)}.`),
+          ...nd.order.map((o) => h('div', { class: 'answer no' }, `✋ ${s.players[o].name} declines`)),
+          h('button', { class: 'btn', onclick: close }, 'Withdraw offer'),
+        ),
+      );
+    }
 
     if (s.phase === 'tradeResponse' && s.pendingTrade) {
       const tr = s.pendingTrade;
@@ -784,7 +852,7 @@ export class GameScreen {
               return h('div', { class: 'answer ok' }, h('span', {}, `✅ ${name} accepts`), h('button', { class: 'btn primary sm', onclick: () => this.dispatch({ type: 'confirmTrade', player: p, with: o }) }, 'Trade'));
             if (r.kind === 'counter')
               return h('div', { class: 'answer counter' }, h('span', {}, `🔄 ${name}: you give ${bagStr(r.give)}, get ${bagStr(r.get)}`), h('button', { class: 'btn sm', disabled: !RESOURCES.every((x) => s.players[p].hand[x] >= r.give[x]), title: 'You need the cards this counter asks for', onclick: () => this.dispatch({ type: 'acceptCounter', player: p, from: o }) }, 'Accept counter'));
-            return h('div', { class: 'answer no' }, r.kind === 'reject' && r.auto ? `✋ ${name} doesn't have the cards` : `✋ ${name} declines`);
+            return h('div', { class: 'answer no' }, `✋ ${name} declines`);
           }),
           h('button', { class: 'btn', onclick: () => this.dispatch({ type: 'cancelTrade', player: p }) }, 'Withdraw offer'),
         ),

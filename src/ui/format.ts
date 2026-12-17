@@ -36,9 +36,7 @@ export function formatEvent(s: GameState, ev: GameEvent, t: Theme): string | nul
         ? `   ${who(ev.by)} accepts`
         : ev.response.kind === 'counter'
           ? `   ${who(ev.by)} counters: ${describeBag(ev.response.get, t)} for ${describeBag(ev.response.give, t)}`
-          : ev.response.kind === 'reject' && ev.response.auto
-            ? `   ${who(ev.by)} can't (doesn't have the cards)`
-            : `   ${who(ev.by)} declines`;
+          : `   ${who(ev.by)} declines`;
     case 'tradeRejected':
       return `✋ Offer by ${who(ev.from)}: no deal`;
     case 'longestRoad':
