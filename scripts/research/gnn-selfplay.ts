@@ -30,7 +30,7 @@ if (!isMainThread) {
         const buf = new Float32Array(1 + parts.reduce((x, y) => x + y.length, 0) + 2);
         let o = 1;
         for (const x of parts) { buf.set(x, o); o += x.length; }
-        buf[o] = seed; buf[o + 1] = rows.length;
+        buf[o] = seed % 1_000_000; buf[o + 1] = rows.length;
         rows.push(buf);
       }
     }
