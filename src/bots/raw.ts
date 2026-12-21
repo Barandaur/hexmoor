@@ -23,6 +23,8 @@ export interface RawNet {
   wm?: number[];
   bm?: number[];
   nf?: number;
+  /** Message passing adds to the corner encodings instead of replacing them, so zero message weights leave the network unchanged. */
+  res?: boolean;
 }
 
 export const globalDim = (net?: { nf?: number }) => EV + EE + 4 * DP + DG + 4 * (net?.nf ?? 0);
@@ -179,7 +181,7 @@ export function forward(net: RawNet, inp: RawInput): Forward {
         let z = net.bm![k];
         const wo = k * 2 * EV;
         for (let j = 0; j < EV; j++) z += net.wm[wo + j] * hv0[i * EV + j] + net.wm[wo + EV + j] * agg[i * EV + j];
-        hv[i * EV + k] = Math.tanh(z);
+        hv[i * EV + k] = (net.res ? hv0[i * EV + k] : 0) + Math.tanh(z);
       }
     }
   }
@@ -250,8 +252,9 @@ export function backward(net: RawNet, inp: RawInput, f: Forward, target: number[
     for (let i = 0; i < inp.nv; i++) {
       dagg.fill(0);
       for (let k = 0; k < EV; k++) {
-        const t = f.hv[i * EV + k];
+        const t = f.hv[i * EV + k] - (net.res ? f.hv0[i * EV + k] : 0);
         const dz = (dx[k] / 10) * (1 - t * t);
+        if (net.res) dhv0[i * EV + k] += dx[k] / 10;
         grad.bm[k] += dz;
         const wo = k * 2 * EV;
         for (let j = 0; j < EV; j++) {

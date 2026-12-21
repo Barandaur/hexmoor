@@ -4,9 +4,9 @@ import { backward, encodeRaw, forward, initRawNet, type RawNet } from '../src/bo
 import { Rng } from '../src/engine/rng';
 import { simulate } from '../src/engine/simulate';
 
-it.each([[false, false], [true, false], [false, true]])('raw network gradients match finite differences (message passing %s, facts %s)', (mp, facts) => {
+it.each([[false, false, false], [true, false, false], [false, true, false], [true, true, true]])('raw network gradients match finite differences (message passing %s, facts %s, residual %s)', (mp, facts, res) => {
   const r = new Rng(5);
-  const net = initRawNet(16, () => r.next(), mp, facts);
+  const net = { ...initRawNet(16, () => r.next(), mp, facts), ...(res ? { res: true } : {}) };
   net.w2 = net.w2.map(() => r.next() - 0.5);
   const { state } = simulate(3, [new HardBot(), new HardBot(), new HardBot(), new HardBot()], undefined, 300);
   const inp = encodeRaw(state, 1, net.nf ?? 0);
