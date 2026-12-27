@@ -1,6 +1,6 @@
 import type { GameRecord } from '../engine/record';
 import type { GameState } from '../engine/types';
-import type { MistakeCategory, ReviewSummary } from '../analysis/review';
+import { SELF_TAUGHT_GRADER, type MistakeCategory, type ReviewSummary } from '../analysis/review';
 
 /** What we keep per finished game for long-term learning. Full records are kept too, for replays. */
 export interface GameSummary {
@@ -12,6 +12,8 @@ export interface GameSummary {
   winnerName: string;
   myVP: number;
   turns: number;
+  /** Absent on games reviewed with the hand-made evaluator, whose losses are in victory points. */
+  grader?: 'self-taught';
   accuracy: number;
   counts: ReviewSummary['counts'];
   byCategory: ReviewSummary['byCategory'];
@@ -120,9 +122,9 @@ export function insights(current: GameSummary, history: GameSummary[]): Insight[
   cats.sort((a, b) => b[1].loss - a[1].loss);
   if (cats.length) {
     const [cat, v] = cats[0];
-    const recurring = recent.filter((g) => (g.byCategory[cat]?.loss ?? 0) > 0.5).length;
+    const recurring = recent.filter((g) => (g.byCategory[cat]?.loss ?? 0) > (g.grader ? SELF_TAUGHT_GRADER.bounds[3] : 0.5)).length;
     out.push({
-      title: `Biggest leak this game: ${cat} (−${v.loss.toFixed(1)} VP-equivalent over ${v.count} moves)`,
+      title: `Biggest leak this game: ${cat} (−${v.loss.toFixed(1)} ${current.grader ? 'points' : 'VP-equivalent'} over ${v.count} moves)`,
       detail: CATEGORY_TIPS[cat] + (recurring >= 3 ? ` This showed up in ${recurring} of your last ${recent.length} games too.` : ''),
     });
   }
@@ -134,7 +136,7 @@ export function insights(current: GameSummary, history: GameSummary[]): Insight[
       detail: delta >= 0 ? 'You are playing closer to the engine than usual.' : 'Below your recent average. Check the mistakes list for the turning points.',
     });
     const winRate = recent.filter((g) => g.won).length / recent.length;
-    out.push({ title: `Recent win rate ${(winRate * 100).toFixed(0)}%`, detail: `Over your last ${recent.length} games against hard bots.` });
+    out.push({ title: `Recent win rate ${(winRate * 100).toFixed(0)}%`, detail: `Over your last ${recent.length} games.` });
   }
   if (current.discarded >= 4)
     out.push({

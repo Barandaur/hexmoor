@@ -304,3 +304,15 @@ export function rawEvaluator(net: RawNet) {
     return 1000 * forward(net, encodeRaw(s, p, net.nf ?? 0)).probs[0];
   };
 }
+
+/** Mean win chance over several networks that share one input encoding. */
+export function rawEnsemble(nets: RawNet[]) {
+  if (nets.length === 1) return rawEvaluator(nets[0]);
+  return (s: GameState, p: PlayerId): number => {
+    if (s.winner !== null) return s.winner === p ? 1e6 : -1e6;
+    const x = encodeRaw(s, p, nets[0].nf ?? 0);
+    let sum = 0;
+    for (const n of nets) sum += forward(n, x).probs[0];
+    return (1000 * sum) / nets.length;
+  };
+}

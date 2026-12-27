@@ -12,6 +12,16 @@ import type { Bot } from './types';
  * for bank trades, expected-value handling of steals and dev draws, and simple
  * one-for-one trade offers when a single card blocks a build.
  */
+export interface Margins {
+  pass: number;
+  accept: number;
+  counterMine: number;
+  counterTheirs: number;
+  choose: number;
+}
+
+export const DEFAULT_MARGINS: Margins = { pass: 0.5, accept: 3, counterMine: 3, counterTheirs: -2, choose: 1 };
+
 export class HardBot implements Bot {
   id = 'hard';
   label = 'Hard';
@@ -21,6 +31,7 @@ export class HardBot implements Bot {
     protected params?: EvalParams,
     protected prune = false,
     protected plan?: PlanOptions,
+    protected m: Margins = DEFAULT_MARGINS,
   ) {}
 
   chooseAction(s: GameState, p: PlayerId): Action {
@@ -45,7 +56,7 @@ export class HardBot implements Bot {
       }
       const pass = scored.find((x) => x.action.type === 'endTurn')!;
       if (offer && best.action.type === 'endTurn') return offer;
-      if (best.value <= pass.value + 0.5) return pass.action;
+      if (best.value <= pass.value + this.m.pass) return pass.action;
       return best.action;
     }
     return scoreActions(s, p, actions, this.ev)[0].action;
@@ -66,14 +77,14 @@ export class HardBot implements Bot {
     const reject: Action = { type: 'respondTrade', player: p, accept: false };
     if (publicVP(s, t.from) >= s.config.vpToWin - 2) return reject;
     const before = this.ev(s, p);
-    if (hasBag(s.players[p].hand, t.get) && this.ev(swap(s, t.from, p, t.give, t.get), p) > before + 3)
+    if (hasBag(s.players[p].hand, t.get) && this.ev(swap(s, t.from, p, t.give, t.get), p) > before + this.m.accept)
       return { type: 'respondTrade', player: p, accept: true };
     let best: { give: ResourceBag; get: ResourceBag; gain: number } | null = null;
     for (const c of counterCandidates(s, p, t.give, t.get)) {
       const after = swap(s, t.from, p, c.give, c.get);
       const mine = this.ev(after, p) - before;
       const theirs = this.ev(after, t.from) - this.ev(s, t.from);
-      if (mine > 3 && theirs > -2 && (!best || mine > best.gain)) best = { ...c, gain: mine };
+      if (mine > this.m.counterMine && theirs > this.m.counterTheirs && (!best || mine > best.gain)) best = { ...c, gain: mine };
     }
     return best ? { type: 'counterTrade', player: p, give: best.give, get: best.get } : reject;
   }
@@ -82,7 +93,7 @@ export class HardBot implements Bot {
     const cancel: Action = actions.find((a) => a.type === 'cancelTrade')!;
     const base = this.ev(applyAction(s, cancel).state, p);
     let best: Action = cancel;
-    let bestValue = base + 1;
+    let bestValue = base + this.m.choose;
     for (const a of actions) {
       if (a === cancel) continue;
       const v = this.ev(applyAction(s, a).state, p);

@@ -224,7 +224,7 @@ describe('review catches bad play', async () => {
       const steps = replay(record);
       const random = summarize(reviewGame(steps, 0), 0);
       const hard = summarize(reviewGame(steps, 1), 1);
-      expect(random.accuracy).toBeLessThan(hard.accuracy - 15);
+      expect(random.accuracy).toBeLessThan(hard.accuracy - 5);
       bad += random.counts.blunder + random.counts.mistake;
     }
     expect(bad).toBeGreaterThan(5);

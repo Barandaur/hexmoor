@@ -4,7 +4,6 @@ import { type Action, type GameState, type PlayerId, type Resource, RESOURCES, b
 
 /**
  * Heuristic position evaluation, in points where 100 ~= one victory point.
- * Shared by the hard bot and the post-game move review so "best move" means the same thing in both.
  */
 export const VP_POINTS = 100;
 

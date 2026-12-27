@@ -1,6 +1,6 @@
 import { describeAction, describeVertex } from '../analysis/describe';
 import { EARLY_DEV_ROLLS, luckReport, type LuckReport } from '../analysis/luck';
-import { reviewStep, summarize, type Grade, type MoveReview, type ReviewSummary } from '../analysis/review';
+import { SELF_TAUGHT_GRADER, reviewStep, summarize, type Grade, type MoveReview, type ReviewSummary } from '../analysis/review';
 import { buildingRoi, type BuildingRoi } from '../analysis/roi';
 import { publicVP, totalVP } from '../engine/game';
 import { replay, type GameRecord, type ReplayStep } from '../engine/record';
@@ -94,6 +94,7 @@ export class PostGameScreen {
       winnerName: final && final.winner !== null ? final.players[final.winner].name : '—',
       myVP: final ? totalVP(final, this.o.human) : 0,
       turns: final?.turn ?? 0,
+      grader: 'self-taught',
       accuracy: this.summary.accuracy,
       counts: this.summary.counts,
       byCategory: this.summary.byCategory,
@@ -176,7 +177,7 @@ export class PostGameScreen {
       : [];
     const s = this.summary;
     const ins = this.gameSummary ? insights(this.gameSummary, loadHistory()) : [];
-    const worst = [...this.reviews].filter((r) => r.loss > 0.5).sort((a, b) => b.loss - a.loss).slice(0, 3);
+    const worst = [...this.reviews].filter((r) => isMistake(r)).sort((a, b) => b.loss - a.loss).slice(0, 3);
     return h(
       'div',
       {},
@@ -186,7 +187,7 @@ export class PostGameScreen {
             'div',
             { class: 'acc' },
             h('div', { class: 'hero' }, `${s.accuracy.toFixed(0)}%`),
-            h('div', { class: 'muted' }, 'accuracy vs the hard bot'),
+            h('div', { class: 'muted' }, 'accuracy vs the Self-taught bot'),
             h('div', { class: 'grades' }, ...(['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'] as Grade[]).map((g) => h('span', { class: `badge ${GRADE_META[g].cls}` }, `${GRADE_META[g].icon} ${s.counts[g]} ${GRADE_META[g].label}`))),
           )
         : this.analysing(),
@@ -317,8 +318,8 @@ export class PostGameScreen {
         'div',
         { class: 'move-text' },
         h('div', {}, `T${r.turn}: ${describeAction(st.before, r.action, t)}`),
-        r.best && r.loss > 0.02
-          ? h('div', { class: 'muted' }, `Best: ${describeAction(st.before, r.best, t)} (−${r.loss.toFixed(2)} VP-eq)`)
+        r.best && r.grade !== 'best'
+          ? h('div', { class: 'muted' }, `Best: ${describeAction(st.before, r.best, t)} (${signed((r.alternatives[0].value - r.chosenValue) / SELF_TAUGHT_GRADER.unit)}% win chance)`)
           : null,
       ),
     );
@@ -332,9 +333,9 @@ export class PostGameScreen {
     return h(
       'div',
       {},
-      h('p', { class: 'muted' }, 'Every decision you made, graded against the hard bot’s evaluation. Tap a move to see it on the board, with the engine’s choice in green.'),
+      h('p', { class: 'muted' }, 'Every decision you made, graded by the Self-taught bot: how much each choice changed your chances of winning. Tap a move to see it on the board, with the engine’s choice in green.'),
       cats.length
-        ? h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Where you lost value'), h('th', {}, 'Moves'), h('th', {}, 'VP-eq lost')), ...cats.map(([c, v]) => h('tr', {}, h('td', {}, c), h('td', {}, String(v!.count)), h('td', {}, v!.loss.toFixed(2)))))
+        ? h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Where you lost value'), h('th', {}, 'Moves'), h('th', {}, 'Points lost')), ...cats.map(([c, v]) => h('tr', {}, h('td', {}, c), h('td', {}, String(v!.count)), h('td', {}, v!.loss.toFixed(1)))))
         : h('p', {}, 'No inaccuracies. Clean game!'),
       h('div', { class: 'moves' }, ...graded.map((r) => this.reviewRow(r))),
     );
@@ -382,14 +383,14 @@ export class PostGameScreen {
     const rev = this.reviewByStep.get(i);
     const board = renderBoard(st.before, t, {
       markPlayed: this.marks(st.action),
-      markBest: rev && rev.loss > 0.02 ? this.marks(rev.best) : undefined,
+      markBest: rev && rev.best && rev.grade !== 'best' ? this.marks(rev.best) : undefined,
     });
     const go = (n: number) => () => {
       this.replayIndex = Math.max(0, Math.min(this.steps.length - 1, n));
       this.render();
     };
     const nextMistake = () => {
-      const n = this.reviews.find((r) => r.stepIndex > i && r.loss > 0.5);
+      const n = this.reviews.find((r) => r.stepIndex > i && isMistake(r));
       if (n) go(n.stepIndex)();
     };
     const slider = h('input', { type: 'range', min: 0, max: this.steps.length - 1, value: i, class: 'slider' }) as HTMLInputElement;
@@ -422,7 +423,7 @@ export class PostGameScreen {
                   'div',
                   {},
                   h('div', { class: 'muted' }, 'Engine’s top choices here:'),
-                  ...rev.alternatives.slice(0, 3).map((alt) => h('div', {}, `${describeAction(st.before, alt.action, t)} · ${((alt.value - rev.chosenValue) / 100).toFixed(2)} VP-eq vs yours`)),
+                  ...rev.alternatives.slice(0, 3).map((alt) => h('div', {}, `${describeAction(st.before, alt.action, t)} · ${signed((alt.value - rev.chosenValue) / SELF_TAUGHT_GRADER.unit)}% win chance vs yours`)),
                 )
               : null,
           )
@@ -451,3 +452,6 @@ export function download(name: string, text: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+const isMistake = (r: MoveReview) => r.grade === 'inaccuracy' || r.grade === 'mistake' || r.grade === 'blunder';
+const signed = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}`;

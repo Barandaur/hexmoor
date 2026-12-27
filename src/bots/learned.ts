@@ -1,9 +1,9 @@
 import { DEFAULT_EVAL_PARAMS, evaluate, type EvalParams } from './eval';
-import { HardBot } from './hard';
+import { HardBot, type Margins } from './hard';
 import type { PlanOptions } from './plan';
 import { evolvedModel, learnedEvaluator } from './model';
 import evolved from './weights/evolved.json';
-import { rawEvaluator, type RawNet } from './raw';
+import { rawEnsemble, type RawNet } from './raw';
 import rawNet from './weights/raw.json';
 import tuned from './weights/tuned-params.json';
 import type { Bot } from './types';
@@ -26,8 +26,9 @@ export const BOT_KINDS: [string, string][] = [
 export class RawBot extends HardBot {
   override id = 'raw';
   override label = 'Self-taught';
-  constructor(net: RawNet = rawNet as RawNet, plan?: PlanOptions) {
-    super(rawEvaluator(net), undefined, !!net.nf, plan);
+  constructor(net: RawNet | RawNet[] = rawNet as RawNet, plan?: PlanOptions, m?: Margins) {
+    const nets = Array.isArray(net) ? net : [net];
+    super(rawEnsemble(nets), undefined, !!nets[0].nf, plan, m);
   }
 }
 
