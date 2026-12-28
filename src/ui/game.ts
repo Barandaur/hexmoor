@@ -1,4 +1,5 @@
 import type { Bot } from '../bots/types';
+import { botRunner } from './bot-runner';
 import { actor, applyAction, cloneState, createGame, IllegalAction, legalActions, longestRoadLength, publicVP, totalVP, tradeRate } from '../engine/game';
 import { replayRecord, type GameRecord } from '../engine/record';
 import { type Action, type GameEvent, type GameState, type Resource, type ResourceBag, RESOURCES, bagTotal, emptyBag } from '../engine/types';
@@ -269,7 +270,7 @@ export class GameScreen {
     const wait = this.delay + (this.lastWasRoll ? this.rollAnimMs() : 0);
     this.timer = window.setTimeout(() => {
       if (this.destroyed || this.paused) return;
-      this.dispatch(bot.chooseAction(this.state, p));
+      this.botMove(bot, p);
     }, wait);
   }
 
@@ -368,7 +369,14 @@ export class GameScreen {
   private stepOnce() {
     const p = actor(this.state);
     const bot = this.o.bots[p];
-    if (bot && this.state.phase !== 'gameOver') this.dispatch(bot.chooseAction(this.state, p));
+    if (bot && this.state.phase !== 'gameOver') this.botMove(bot, p);
+  }
+
+  private botMove(bot: Bot, p: number) {
+    const s = this.state;
+    void botRunner.choose(bot, `${this.o.record.id}:${p}`, s, p).then((a) => {
+      if (!this.destroyed && this.state === s) this.dispatch(a);
+    });
   }
 
   // ------------------------------------------------------------- rendering
