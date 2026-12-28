@@ -2,25 +2,29 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { RawBot, makeBot } from '../../src/bots/learned';
+import { SetupLookBot } from '../../src/bots/setup-look';
 import { DEFAULT_MARGINS, type Margins } from '../../src/bots/hard';
 import type { RawNet } from '../../src/bots/raw';
 import { actor, applyAction, createGame } from '../../src/engine/game';
 import { STANDARD_RULES } from '../../src/engine/config';
 
-type Spec = { name: string; nets: string[]; m: Margins };
+type Spec = { name: string; nets: string[]; m: Margins; look: number };
 function parse(v: string): Spec {
-  if (v === 'base') return { name: v, nets: [], m: DEFAULT_MARGINS };
+  if (v === 'base') return { name: v, nets: [], m: DEFAULT_MARGINS, look: 0 };
   const [name, body] = v.split('=');
   const m = { ...DEFAULT_MARGINS };
   let nets: string[] = [];
+  let look = 0;
   for (const kv of body.split(',')) {
     const [k, x] = kv.split(':');
     if (k === 'nets') nets = x.split('+');
+    else if (k === 'look') look = +x;
     else (m as Record<string, number>)[k] = +x;
   }
-  return { name, nets, m };
+  return { name, nets, m, look };
 }
 function make(sp: Spec, nets: Record<string, RawNet>) {
+  if (sp.look) return new SetupLookBot(sp.nets.length ? sp.nets.map((n) => nets[n]) : undefined, sp.look, sp.m);
   return sp.nets.length ? new RawBot(sp.nets.map((n) => nets[n]), undefined, sp.m) : new RawBot(undefined, undefined, sp.m);
 }
 if (!isMainThread) {
