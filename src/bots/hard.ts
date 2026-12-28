@@ -18,6 +18,10 @@ export interface Margins {
   counterMine: number;
   counterTheirs: number;
   choose: number;
+  /** When set, trade offers are chosen by the evaluator; an offer must gain at least this much. */
+  netOffer?: number;
+  /** With netOffer: also offer mid-turn when the trade beats the best move by this much. */
+  offerEager?: number;
 }
 
 export const DEFAULT_MARGINS: Margins = { pass: 0.5, accept: 3, counterMine: 3, counterTheirs: -2, choose: 1 };
@@ -47,7 +51,8 @@ export class HardBot implements Bot {
     if (s.phase === 'tradeResponse') return this.respond(s, p);
     if (s.phase === 'tradeChoose') return this.choose(s, p, actions);
     if (s.phase === 'main') {
-      const offer = this.maybeOffer(s, p);
+      const net = this.m.netOffer === undefined ? null : this.netOffer(s, p, this.m.netOffer);
+      const offer = this.m.netOffer === undefined ? this.maybeOffer(s, p) : (net?.action ?? null);
       const scored = scoreActions(s, p, actions, this.ev);
       const best = scored[0];
       if (this.plan && best.action.type !== 'playKnight' && best.action.type !== 'playRoadBuilding') {
@@ -56,6 +61,7 @@ export class HardBot implements Bot {
       }
       const pass = scored.find((x) => x.action.type === 'endTurn')!;
       if (offer && best.action.type === 'endTurn') return offer;
+      if (net && this.m.offerEager !== undefined && net.value > best.value + this.m.offerEager) return net.action;
       if (best.value <= pass.value + this.m.pass) return pass.action;
       return best.action;
     }
@@ -103,6 +109,33 @@ export class HardBot implements Bot {
       }
     }
     return best;
+  }
+
+  private netOffer(s: GameState, p: PlayerId, minGain: number): { action: Action; value: number } | null {
+    if (s.tradeOffersThisTurn >= MAX_OFFERS_PER_TURN) return null;
+    const me = s.players[p].hand;
+    const others = s.players.filter((o) => o.id !== p);
+    const before = this.ev(s, p);
+    const cands: { give: ResourceBag; get: ResourceBag; gain: number }[] = [];
+    for (const g of RESOURCES) {
+      for (const n of [1, 2]) {
+        if (me[g] < n) continue;
+        for (const w of RESOURCES) {
+          if (w === g) continue;
+          const give = bagOf({ [g]: n }), get = bagOf({ [w]: 1 });
+          const partner = others.find((o) => hasBag(o.hand, get));
+          if (!partner) continue;
+          cands.push({ give, get, gain: this.ev(swap(s, p, partner.id, give, get), p) - before });
+        }
+      }
+    }
+    cands.sort((a, b) => b.gain - a.gain);
+    for (const c of cands.slice(0, 3)) {
+      if (c.gain < minGain) break;
+      const accepts = others.some((o) => hasBag(o.hand, c.get) && this.ev(swap(s, p, o.id, c.give, c.get), o.id) > this.ev(s, o.id));
+      if (accepts) return { action: { type: 'offerTrade', player: p, give: c.give, get: c.get }, value: before + c.gain };
+    }
+    return null;
   }
 
   /** Offer 1:1 for the single card missing from a settlement or city, paying with a surplus card. */

@@ -1,5 +1,5 @@
 import { DEFAULT_EVAL_PARAMS, evaluate, type EvalParams } from './eval';
-import { HardBot, type Margins } from './hard';
+import { DEFAULT_MARGINS, HardBot, type Margins } from './hard';
 import type { PlanOptions } from './plan';
 import { evolvedModel, learnedEvaluator } from './model';
 import evolved from './weights/evolved.json';
@@ -32,10 +32,12 @@ export const BOT_KINDS: [string, string][] = [
 
 export const BOT_LEVEL: Record<string, string> = { raw: 'Expert', learned: 'Very strong', evolved: 'Strong', hard: 'Normal', easy: 'Easy' };
 
+export const EXPERT_MARGINS: Margins = { ...DEFAULT_MARGINS, netOffer: 10 };
+
 export class RawBot extends HardBot {
   override id = 'raw';
   override label = 'Self-taught';
-  constructor(net: RawNet | RawNet[] = rawNet as RawNet, plan?: PlanOptions, m?: Margins) {
+  constructor(net: RawNet | RawNet[] = rawNet as RawNet, plan?: PlanOptions, m: Margins = EXPERT_MARGINS) {
     const nets = Array.isArray(net) ? net : [net];
     super(rawEnsemble(nets), undefined, !!nets[0].nf, plan, m);
   }

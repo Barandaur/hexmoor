@@ -70,17 +70,17 @@ it("bots see that opponents hold development cards, never which ones, and never 
   [opp.devCards[0].card, swapped.devDeck[i]] = [swapped.devDeck[i], opp.devCards[0].card];
   swapped.devDeck.reverse();
   expect(observe(swapped, me)).toEqual(observe(s, me));
-  for (const kind of ['hard', 'learned', 'evolved', 'raw']) {
+  for (const kind of ['hard', 'learned', 'evolved', 'raw', 'easy']) {
     const bot = makeBot(kind);
     expect(bot.chooseAction(swapped, me)).toEqual(bot.chooseAction(s, me));
   }
 });
 
 it.each([2, 3, 4])('every bot kind finishes %i-player games with legal moves', (n) => {
-  for (const kind of ['hard', 'learned', 'evolved', 'raw']) {
+  for (const kind of ['hard', 'learned', 'evolved', 'raw', 'easy']) {
     const { state } = simulate(100 + n, Array.from({ length: n }, () => makeBot(kind)), { ...STANDARD_RULES, playerCount: n }, 6000);
     expect(state.players.length).toBe(n);
     expect(state.phase).toBe('gameOver');
   }
   expect(legalActions(createGame(1, Array.from({ length: n }, (_, i) => ({ name: `${i}`, isBot: true })))).length).toBeGreaterThan(0);
-});
+}, 60_000);
