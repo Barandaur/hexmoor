@@ -32,7 +32,7 @@ export const BOT_KINDS: [string, string][] = [
 
 export const BOT_LEVEL: Record<string, string> = { raw: 'Expert', learned: 'Very strong', evolved: 'Strong', hard: 'Normal', easy: 'Easy' };
 
-export const EXPERT_MARGINS: Margins = { ...DEFAULT_MARGINS, netOffer: 10 };
+export const EXPERT_MARGINS: Margins = { ...DEFAULT_MARGINS, netOffer: 3, offerEager: 5 };
 
 export class RawBot extends HardBot {
   override id = 'raw';

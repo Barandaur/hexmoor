@@ -3,7 +3,7 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_EVAL_PARAMS, evaluate } from '../../src/bots/eval';
-import { HardBot } from '../../src/bots/hard';
+import { DEFAULT_MARGINS, HardBot } from '../../src/bots/hard';
 import tuned from '../../src/bots/weights/tuned-params.json';
 import { DE, DV, EE, EV, backward, encodeRaw, forward, globalDim, initRawNet, rawEvaluator, type RawInput, type RawNet } from '../../src/bots/raw';
 import type { PlanOptions } from '../../src/bots/plan';
@@ -29,6 +29,8 @@ interface Job {
   prune?: boolean;
   endSample?: number;
   plan?: PlanOptions;
+  netOffer?: number;
+  offerEager?: number;
 }
 
 interface GameOut {
@@ -47,7 +49,8 @@ interface GameOut {
 
 function play(job: Job, seed: number): GameOut {
   const rand = new Rng(seed ^ 0x5bd1e995);
-  const me = new HardBot(rawEvaluator(job.net), undefined, job.prune, job.plan);
+  const m = { ...DEFAULT_MARGINS, netOffer: job.netOffer, offerEager: job.offerEager };
+  const me = new HardBot(rawEvaluator(job.net), undefined, job.prune, job.plan, m);
   const G_LEN = gLen(job.net);
   const netSeat = seed % NP;
   const other: Bot = job.opp ? new HardBot(rawEvaluator(job.opp)) : new HardBot();
@@ -56,7 +59,7 @@ function play(job: Job, seed: number): GameOut {
   const bots: Bot[] = Array.from({ length: NP }, (_, i) => {
     if (job.kind === 'eval') return i === netSeat ? me : other;
     if (i === netSeat || rand.next() < mix) return me;
-    if (job.pool?.length) return new HardBot(rawEvaluator(job.pool[Math.floor(rand.next() * job.pool.length)]), undefined, job.prune);
+    if (job.pool?.length) return new HardBot(rawEvaluator(job.pool[Math.floor(rand.next() * job.pool.length)]), undefined, job.prune, undefined, m);
     return rand.next() < 0.5 ? other : learned;
   });
   let s = createGame(seed, bots.map((_, i) => ({ name: `P${i}`, isBot: true })));
@@ -255,7 +258,7 @@ async function main() {
     const t0 = Date.now();
     const epsilon = Math.max(+(args.minEps ?? 0.03), +(args.eps0 ?? 0.15) * 0.97 ** r);
     const seeds = Array.from({ length: games }, (_, i) => 50_000_000 + r * 10_000 + i);
-    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), endSample: +(args.endSample ?? 0), plan: args.plan ? (JSON.parse(args.plan) as PlanOptions) : undefined, pool: args.league === '1' ? snaps.slice(-6) : undefined, prune }, seeds, threads);
+    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), endSample: +(args.endSample ?? 0), plan: args.plan ? (JSON.parse(args.plan) as PlanOptions) : undefined, netOffer: args.netOffer === undefined ? undefined : +args.netOffer, offerEager: args.offerEager === undefined ? undefined : +args.offerEager, pool: args.league === '1' ? snaps.slice(-6) : undefined, prune }, seeds, threads);
     const fresh = res.flatMap((g) => tdSamples(g, lambda, NBR, G_LEN));
     replay = [...replay.slice(-fresh.length), ...fresh];
     const t1 = Date.now();
