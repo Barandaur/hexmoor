@@ -1,6 +1,7 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { makeBot } from '../../src/bots/learned';
+import { EasyBot, makeBot } from '../../src/bots/learned';
+const bot = (k: string) => (k.startsWith('easy:') ? new EasyBot(+k.slice(5)) : makeBot(k));
 import { actor, applyAction, createGame } from '../../src/engine/game';
 import { STANDARD_RULES } from '../../src/engine/config';
 if (!isMainThread) {
@@ -8,7 +9,7 @@ if (!isMainThread) {
   for (const seed of seeds) {
     const me = seed % 4;
     for (const k of kinds) {
-      const bots = Array.from({ length: 4 }, (_, i) => makeBot(i === me ? k : opp));
+      const bots = Array.from({ length: 4 }, (_, i) => bot(i === me ? k : opp));
       let s = createGame(seed, bots.map((_, i) => ({ name: `P${i}`, isBot: true })), { ...STANDARD_RULES, playerCount: 4 });
       for (let i = 0; i < 4000 && s.phase !== 'gameOver'; i++) s = applyAction(s, bots[actor(s)].chooseAction(s, actor(s))).state;
       parentPort!.postMessage({ seed, k, win: s.winner === me ? 1 : 0 });

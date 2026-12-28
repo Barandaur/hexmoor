@@ -187,7 +187,7 @@ export class PostGameScreen {
             'div',
             { class: 'acc' },
             h('div', { class: 'hero' }, `${s.accuracy.toFixed(0)}%`),
-            h('div', { class: 'muted' }, 'accuracy vs the Self-taught bot'),
+            h('div', { class: 'muted' }, 'accuracy vs the Expert bot'),
             h('div', { class: 'grades' }, ...(['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'] as Grade[]).map((g) => h('span', { class: `badge ${GRADE_META[g].cls}` }, `${GRADE_META[g].icon} ${s.counts[g]} ${GRADE_META[g].label}`))),
           )
         : this.analysing(),
@@ -333,7 +333,7 @@ export class PostGameScreen {
     return h(
       'div',
       {},
-      h('p', { class: 'muted' }, 'Every decision you made, graded by the Self-taught bot: how much each choice changed your chances of winning. Tap a move to see it on the board, with the engine’s choice in green.'),
+      h('p', { class: 'muted' }, 'Every decision you made, graded by the Expert bot: how much each choice changed your chances of winning. Tap a move to see it on the board, with the engine’s choice in green.'),
       cats.length
         ? h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Where you lost value'), h('th', {}, 'Moves'), h('th', {}, 'Points lost')), ...cats.map(([c, v]) => h('tr', {}, h('td', {}, c), h('td', {}, String(v!.count)), h('td', {}, v!.loss.toFixed(1)))))
         : h('p', {}, 'No inaccuracies. Clean game!'),

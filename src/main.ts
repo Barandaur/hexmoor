@@ -1,5 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
-import { BOT_KINDS, makeBot } from './bots/learned';
+import { BOT_KINDS, BOT_LEVEL, makeBot } from './bots/learned';
 import type { Bot } from './bots/types';
 import { DICE_SOUNDS, MUSIC_STYLES, MusicEngine } from './audio/music';
 import { PlaylistPlayer } from './audio/player';
@@ -227,7 +227,7 @@ function bots(rec: GameRecord): Record<number, Bot> {
   return out;
 }
 
-const botLabel = (kind: string) => ({ learned: 'Learned', evolved: 'Evolved', raw: 'Self-taught' })[kind] ?? 'Hard';
+const botLabel = (kind: string) => BOT_LEVEL[kind] ?? BOT_LEVEL.hard;
 
 interface Online {
   role: 'host' | 'guest';
@@ -598,9 +598,9 @@ function home() {
           ),
           h(
             'label',
-            { 'data-tip': 'Bots are ranked strongest first (#1 to #4), measured over 400-game test matches.' },
+            { 'data-tip': 'Levels run from 1 Easy to 5 Expert, measured over 400-game test matches.' },
             'Opponents',
-            select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Learned and Hard)'], ['trio', 'One of each: Learned, Evolved, Self-taught']], (v) => ((settings.opponents = v), saveSettings())),
+            select(settings.opponents, [...BOT_KINDS, ['mixed', 'Mixed (Very strong and Normal)'], ['trio', 'One each: Strong, Very strong, Expert']], (v) => ((settings.opponents = v), saveSettings())),
           ),
           h('label', {}, 'Players', select(String(settings.players), PLAYER_COUNTS.map((n) => [String(n), `${n} players`]), (v) => ((settings.players = +v), saveSettings(), home()))),
           h(
@@ -654,7 +654,7 @@ function home() {
                 'label',
                 {},
                 'Watch bots: who plays',
-                select(settings.watchMix, [['mixed', 'Learned vs Hard'], ['all', 'Learned vs Evolved vs Hard'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
+                select(settings.watchMix, [['mixed', 'Very strong vs Normal'], ['all', 'Very strong vs Strong vs Normal'], ...BOT_KINDS], (v) => ((settings.watchMix = v), saveSettings())),
               ),
               h('label', {}, 'Rules', select(settings.rulesId, RULE_PRESETS.map((r) => [r.id, r.label]), (v) => ((settings.rulesId = v), saveSettings()))),
               h('label', {}, 'Seed (optional, same seed = same board and dice)', seed),
