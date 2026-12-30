@@ -31,6 +31,7 @@ interface Job {
   plan?: PlanOptions;
   netOffer?: number;
   offerEager?: number;
+  heur?: number;
 }
 
 interface GameOut {
@@ -59,6 +60,7 @@ function play(job: Job, seed: number): GameOut {
   const bots: Bot[] = Array.from({ length: NP }, (_, i) => {
     if (job.kind === 'eval') return i === netSeat ? me : other;
     if (i === netSeat || rand.next() < mix) return me;
+    if (job.heur && rand.next() < job.heur) return rand.next() < 0.5 ? other : learned;
     if (job.pool?.length) return new HardBot(rawEvaluator(job.pool[Math.floor(rand.next() * job.pool.length)]), undefined, job.prune, undefined, m);
     return rand.next() < 0.5 ? other : learned;
   });
@@ -243,6 +245,7 @@ async function main() {
   const NBR = createGame(1, [0, 1, 2, 3].map((i) => ({ name: `P${i}`, isBot: true }))).board.vertices.map((x) => x.neighbors);
   const adam = { m: zeros(net), v: zeros(net), t: 0 };
   let replay: Sample[] = [];
+  const anchors: RawNet[] = args.anchors ? args.anchors.split(',').map((f: string) => JSON.parse(readFileSync(f, 'utf8'))) : [];
   const snaps: RawNet[] = args.league === '1' ? [...(args.pool ? args.pool.split(',').map((f: string) => JSON.parse(readFileSync(f, 'utf8'))) : []), structuredClone(net)] : [];
 
   if (args.validate) {
@@ -258,7 +261,7 @@ async function main() {
     const t0 = Date.now();
     const epsilon = Math.max(+(args.minEps ?? 0.03), +(args.eps0 ?? 0.15) * 0.97 ** r);
     const seeds = Array.from({ length: games }, (_, i) => 50_000_000 + r * 10_000 + i);
-    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), endSample: +(args.endSample ?? 0), plan: args.plan ? (JSON.parse(args.plan) as PlanOptions) : undefined, netOffer: args.netOffer === undefined ? undefined : +args.netOffer, offerEager: args.offerEager === undefined ? undefined : +args.offerEager, pool: args.league === '1' ? snaps.slice(-6) : undefined, prune }, seeds, threads);
+    const res = await runPool({ kind: 'selfplay', net, epsilon, sampleProb: +(args.sampleProb ?? 0.05), maxActions: +(args.maxActions ?? 1500), mix: +(args.mix ?? 1), endSample: +(args.endSample ?? 0), plan: args.plan ? (JSON.parse(args.plan) as PlanOptions) : undefined, netOffer: args.netOffer === undefined ? undefined : +args.netOffer, offerEager: args.offerEager === undefined ? undefined : +args.offerEager, pool: args.league === '1' ? [...anchors, ...snaps.slice(-6)] : undefined, heur: +(args.heur ?? 0), prune }, seeds, threads);
     const fresh = res.flatMap((g) => tdSamples(g, lambda, NBR, G_LEN));
     replay = [...replay.slice(-fresh.length), ...fresh];
     const t1 = Date.now();
