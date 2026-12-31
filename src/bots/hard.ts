@@ -22,6 +22,7 @@ export interface Margins {
   netOffer?: number;
   /** With netOffer: also offer mid-turn when the trade beats the best move by this much. */
   offerEager?: number;
+  devLook?: number;
 }
 
 export const DEFAULT_MARGINS: Margins = { pass: 0.5, accept: 3, counterMine: 3, counterTheirs: -2, choose: 1 };
@@ -53,7 +54,7 @@ export class HardBot implements Bot {
     if (s.phase === 'main') {
       const net = this.m.netOffer === undefined ? null : this.netOffer(s, p, this.m.netOffer);
       const offer = this.m.netOffer === undefined ? this.maybeOffer(s, p) : (net?.action ?? null);
-      const scored = scoreActions(s, p, actions, this.ev);
+      const scored = scoreActions(s, p, actions, this.ev, { devLook: !!this.m.devLook });
       const best = scored[0];
       if (this.plan && best.action.type !== 'playKnight' && best.action.type !== 'playRoadBuilding') {
         const planned = planMain(s, p, actions, this.ev, this.plan).action;
@@ -65,7 +66,7 @@ export class HardBot implements Bot {
       if (best.value <= pass.value + this.m.pass) return pass.action;
       return best.action;
     }
-    return scoreActions(s, p, actions, this.ev)[0].action;
+    return scoreActions(s, p, actions, this.ev, { devLook: !!this.m.devLook })[0].action;
   }
 
   private rollPhase(s: GameState, p: PlayerId, actions: Action[]): Action {

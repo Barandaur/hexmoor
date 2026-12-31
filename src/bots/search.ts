@@ -18,7 +18,7 @@ export function scoreActions(
   p: PlayerId,
   actions: Action[] = legalActions(s),
   ev: Evaluator = evaluate,
-  opts: { roadChains?: boolean } = {},
+  opts: { roadChains?: boolean; devLook?: boolean } = {},
 ): ScoredAction[] {
   const out: ScoredAction[] = [];
   for (const a of actions) {
@@ -45,6 +45,12 @@ export function scoreActions(
         after = applyAction(after, best).state;
       }
     }
+    if (opts.devLook && (a.type === 'playKnight' || a.type === 'moveRobber')) value = robberChain(applyAction(s, a).state, p, ev);
+    if (opts.devLook && (a.type === 'playYearOfPlenty' || a.type === 'playMonopoly')) {
+      const after = applyAction(s, a).state;
+      if (after.phase === 'main')
+        for (const b of legalActions(after)) if (BUILD_TYPES.has(b.type) && b.type !== 'buildRoad') value = Math.max(value, evaluateAction(after, b, p, ev) - 1);
+    }
     if (opts.roadChains && a.type === 'buildRoad') {
       const after = applyAction(s, a).state;
       if (after.phase === 'main')
@@ -54,6 +60,20 @@ export function scoreActions(
   }
   out.sort((x, y) => y.value - x.value);
   return out;
+}
+
+function robberChain(s: GameState, p: PlayerId, ev: Evaluator): number {
+  if (s.phase === 'moveRobber') {
+    let best = -Infinity;
+    for (const m of legalActions(s)) best = Math.max(best, robberChain(applyAction(s, m).state, p, ev));
+    return best;
+  }
+  if (s.phase === 'steal') {
+    let best = -Infinity;
+    for (const t of legalActions(s)) best = Math.max(best, evaluateAction(s, t, p, ev));
+    return best;
+  }
+  return ev(s, p);
 }
 
 /** Baseline: what the position is worth if the player just passes. */
