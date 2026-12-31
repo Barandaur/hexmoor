@@ -704,6 +704,44 @@ function importFile(e: Event) {
   });
 }
 
+function opponentsLabel(rec: GameRecord): string | null {
+  const bots = rec.players.filter((p) => p.isBot);
+  if (!bots.length || bots.length === rec.players.length) return null;
+  const counts = new Map<string, number>();
+  for (const b of bots) {
+    const l = BOT_LEVEL[b.bot ?? ''] ?? b.bot ?? 'bot';
+    counts.set(l, (counts.get(l) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => `${n} ${l}`).join(' + ');
+}
+
+function byOpponents(hist: ReturnType<typeof loadHistory>) {
+  const rows = new Map<string, { games: number; wins: number; vp: number }>();
+  for (const g of hist) {
+    const rec = loadRecord(g.id);
+    const label = rec && opponentsLabel(rec);
+    if (!label) continue;
+    const r = rows.get(label) ?? { games: 0, wins: 0, vp: 0 };
+    r.games++;
+    r.wins += g.won ? 1 : 0;
+    r.vp += g.myVP;
+    rows.set(label, r);
+  }
+  if (!rows.size) return null;
+  return h(
+    'div',
+    {},
+    h('h3', {}, 'Your record by opponents'),
+    h('p', { class: 'muted' }, 'From the games still stored on this device. With 3 opponents, winning 25% of games means you play level with them; with 2, 33%.'),
+    h(
+      'table',
+      { class: 'tbl' },
+      h('tr', {}, h('th', {}, 'Opponents'), h('th', {}, 'Games'), h('th', {}, 'Won'), h('th', {}, 'Average VP')),
+      ...[...rows].sort((a, b) => b[1].games - a[1].games).map(([l, r]) => h('tr', {}, h('td', {}, l), h('td', {}, String(r.games)), h('td', {}, `${r.wins} (${((r.wins / r.games) * 100).toFixed(0)}%)`), h('td', {}, (r.vp / r.games).toFixed(1)))),
+    ),
+  );
+}
+
 function historyScreen() {
   show(() => {
     const hist = loadHistory().slice().reverse();
@@ -731,6 +769,7 @@ function historyScreen() {
                 '⬇ Download all games',
               ),
               h('p', {}, `${hist.length} games · ${wins} wins (${((wins / hist.length) * 100).toFixed(0)}%) · average accuracy ${(hist.reduce((a, g) => a + g.accuracy, 0) / hist.length).toFixed(0)}%`),
+              byOpponents(hist),
               barChart('Accuracy per game (oldest → newest)', chrono.map((g, i) => ({ label: String(i + 1), actual: Math.round(g.accuracy) })), { unit: '%' }),
               h(
                 'table',
